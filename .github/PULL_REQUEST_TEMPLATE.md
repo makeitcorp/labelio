@@ -1,14 +1,21 @@
-## 무엇을, 왜
+<!-- You can write in English or Korean. 한국어로 써도 됩니다. -->
 
-<!-- 관련 이슈가 있으면 적어 주세요: Closes #번호 -->
+## What and why
 
-## 확인한 것
+<!-- 무엇을 왜 바꿨는지 적어 주세요. Link related issues: Closes #123 -->
 
-- [ ] `npm run build`
-- [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
-- [ ] 사용자에게 보이는 변경이면 `CHANGELOG.md`의 Unreleased에 추가
-- [ ] 실제 프린터 IP, 기기 이름, 고객 양식, 비밀값이 들어가지 않음
+## Checks
 
-## 프린터 시험
+<!-- 확인한 항목에 표시해 주세요. -->
 
-<!-- 인쇄에 영향을 주는 변경이면 시험한 기종·라벨 크기를 적어 주세요. 실물로 확인하지 못했다면 그렇다고 적어 주세요. 화면 변경이면 스크린샷을 붙여 주세요. -->
+- [ ] `npm test` and `npm run build`
+- [ ] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test`
+- [ ] Added a line under Unreleased in `CHANGELOG.md` if users will notice the change
+- [ ] No real printer IP addresses, device names, customer labels or secrets
+
+## Printer test
+
+<!--
+If this affects printing, write the printer model and label size you tested. If you could not test on a real printer, say so. For interface changes, add a screenshot.
+인쇄에 영향을 주면 시험한 기종과 라벨 크기를 적어 주세요. 실제 프린터로 시험하지 못했다면 그렇다고 적어 주세요. 화면이 바뀌면 스크린샷을 붙여 주세요.
+-->

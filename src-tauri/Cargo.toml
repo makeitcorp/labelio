@@ -1,7 +1,7 @@
 [package]
 name = "labelio"
 version = "0.1.0"
-description = "라벨 편집기 (Zebra ZPL, Niimbot)"
+description = "Label editor for ZPL label printers"
 authors = ["MakeIT"]
 edition = "2024"
 license = "MIT"

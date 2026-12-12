@@ -43,6 +43,9 @@ jobs:
 
       - run: npm ci
 
+      - name: Test (frontend)
+        run: npm test
+
       - name: 화면 빌드 (타입 검사 포함)
         run: npm run build
 

@@ -1,19 +1,24 @@
-name: 기능 제안 (Feature request)
-description: 있었으면 하는 기능
+name: Feature request (기능 제안)
+description: Something you would like the app to do (있었으면 하는 기능)
 labels: [enhancement]
 body:
+  - type: markdown
+    attributes:
+      value: You can write in English or Korean. 한국어로 써도 됩니다.
   - type: textarea
     id: problem
     attributes:
-      label: 어떤 상황에서 필요한가요
-      description: 지금 무엇이 불편한지, 어떤 라벨을 만들려는지 적어 주세요.
+      label: When do you need it? (어떤 상황에서 필요한가요)
+      description: |
+        Tell us what is difficult now and what kind of label you want to make.
+        지금 무엇이 불편한지, 어떤 라벨을 만들려는지 적어 주세요.
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
-      label: 생각하는 해결 방법
+      label: Your idea for a solution (생각하는 해결 방법)
   - type: textarea
     id: alt
     attributes:
-      label: 지금 쓰는 우회 방법
+      label: What do you do now instead? (지금은 어떻게 하고 있나요)

@@ -1,51 +1,56 @@
-name: 프린터 지원 요청 (Printer support)
-description: 새 기종을 지원해 달라는 요청이나, 써 본 기종의 결과 공유
+name: Printer support (프린터 지원)
+description: Ask for a new printer, or share how a printer worked for you (새 기종 요청이나 시험 결과 공유)
 labels: [printer]
 body:
+  - type: markdown
+    attributes:
+      value: You can write in English or Korean. 한국어로 써도 됩니다.
   - type: input
     id: model
     attributes:
-      label: 제조사와 기종
+      label: Brand and model (제조사와 기종)
       placeholder: Zebra GK420d
     validations:
       required: true
   - type: input
     id: dpi
     attributes:
-      label: 해상도 (dpi)
+      label: Resolution in dpi (해상도)
       placeholder: "203"
   - type: dropdown
     id: conn
     attributes:
-      label: 연결 방식
+      label: Connection (연결 방식)
       multiple: true
       options:
-        - 네트워크 (TCP)
-        - 블루투스 LE
+        - Network (네트워크, TCP)
+        - Bluetooth LE (블루투스 LE)
         - USB
-        - 기타
+        - Other (기타)
     validations:
       required: true
   - type: input
     id: lang
     attributes:
-      label: 프린터 언어·프로토콜
-      description: 알고 있다면 적어 주세요.
-      placeholder: ZPL / EPL / TSPL / ESC/POS / 전용
+      label: Printer language or protocol (프린터 언어·프로토콜)
+      description: If you know it. (알고 있다면 적어 주세요)
+      placeholder: ZPL / EPL / TSPL / ESC/POS / proprietary
   - type: input
     id: media
     attributes:
-      label: 쓰는 라벨 크기
-      placeholder: 50x30mm
+      label: Label size (라벨 크기)
+      placeholder: 50 x 30 mm
   - type: textarea
     id: tried
     attributes:
-      label: 이미 해 본 것
-      description: 이 앱이나 다른 도구로 시험한 결과, 참고할 문서나 오픈소스 구현 링크.
+      label: What have you tried? (이미 해 본 것)
+      description: |
+        Results with this app or other tools, and links to documents or open source code that may help.
+        이 앱이나 다른 도구로 시험한 결과, 참고할 문서나 오픈소스 링크를 적어 주세요.
   - type: checkboxes
     id: help
     attributes:
-      label: 도울 수 있는 것
+      label: How can you help? (도울 수 있는 것)
       options:
-        - label: 이 기기로 시험 인쇄를 해 줄 수 있습니다
-        - label: 직접 구현해서 PR을 보낼 생각이 있습니다
+        - label: I can run test prints on this printer (이 프린터로 시험 인쇄를 해 줄 수 있습니다)
+        - label: I would like to write the code and open a pull request (직접 구현해서 PR을 보낼 생각이 있습니다)

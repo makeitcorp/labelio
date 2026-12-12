@@ -1,23 +1,24 @@
 # Changelog
 
-이 프로젝트의 눈에 띄는 변경을 기록합니다.
-형식은 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/)를, 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
+Notable changes to this project are recorded here.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
 ### Added
 
-- 자동 업데이트(새 버전 알림, 눌러서 설치)와 릴리스 워크플로
-- 데이터 표: CSV·엑셀 불러오기(한글 CSV 인코딩 자동), 붙여넣기, 직접 입력, 번호 범위, 변수와 열 연결, 행 고르기, 행마다 장수
-- 글자 자동 줄임과 인쇄 전 검사(넘침, 빈 값, 장수 오류)
-- 바코드(Code 128, EAN-13, EAN-8, UPC, Code 39, ITF)
-- 인쇄 방향(프린터로 보낼 때만 회전), 가로세로 바꾸기, 요소 회전 손잡이와 R 단축키
-- Tauri 2 + React + TypeScript 프로젝트 뼈대
-- 편집 캔버스: 글자, QR, 선, 사각형, 그림 배치. 선택·이동·크기조절, 스냅 안내선, 확대/축소, 글자 제자리 편집
-- 캔버스 이동 제한: 라벨이 보이는 영역 밖으로 나가지 않는다
-- 속성·레이어 패널, 라벨 크기 프리셋과 직접 입력, 실행 취소, 단축키
-- 1비트 인쇄 미리보기 (임계값, 디더링), PNG·ZPL 저장
-- ZPL 프린터(TCP) 등록, 상태 조회, 인쇄. `{{변수}}`와 값 목록·번호 범위로 여러 장 인쇄
-- 양식 저장·열기 (`.labelio.json`)
-- MIT 라이선스, README, 기여 안내, 보안 정책, 이슈·PR 양식
-- 검증 워크플로 (형식 검사, clippy, 화면 빌드)
+- Automatic updates (a notice when a new version is available, installed only when you click) and a release workflow
+- Data tables: open CSV and Excel files (with automatic encoding detection for Korean CSV files), paste, type in values, fill number ranges, link columns to variables, choose rows, and set copies per row
+- Automatic text shrinking, and checks before printing (text that does not fit, empty values, wrong copy counts)
+- Barcodes (Code 128, EAN-13, EAN-8, UPC, Code 39, ITF)
+- Print direction (rotates only what is sent to the printer), swapping label width and height, a rotation handle for items, and the R shortcut
+- Project base with Tauri 2, React and TypeScript
+- Editing canvas: place text, QR codes, lines, rectangles and images. Select, move and resize, snap guides, zoom, and edit text in place
+- Canvas panning limit: the label never leaves the visible area
+- Properties and layers panels, label size presets and custom sizes, undo, and keyboard shortcuts
+- 1-bit print preview (threshold, dithering), and saving as PNG or ZPL
+- ZPL printers over TCP: add printers, check their status and print. Print many labels with `{{variables}}` and a list of values or a number range
+- Saving and opening label files (`.labelio.json`)
+- MIT license, README, contributing guide, security policy, and issue and pull request templates
+- Verification workflow (format check, clippy, frontend build)
+- Project documents in English and Korean

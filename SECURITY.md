@@ -1,19 +1,24 @@
-# 보안 정책
+English | [한국어](SECURITY.ko.md)
 
-## 지원 버전
+# Security policy
 
-아직 정식 릴리스가 없습니다. 보안 수정은 최신 `develop`에만 반영합니다.
+## Supported versions
 
-## 취약점 알리기
+There is no release yet. Security fixes go to the latest `develop` branch only.
 
-보안 문제는 **공개 이슈로 올리지 말고** GitHub의 비공개 취약점 신고를 써 주세요.
+## Report a vulnerability
 
-저장소의 **Security** 탭 → **Report a vulnerability**
+**Please do not open a public issue.** Use GitHub's private vulnerability reporting instead:
 
-재현 방법, 영향, 가능하면 해결 방향을 적어 주세요. 확인되는 대로 답하고, 수정이 나간 뒤 공개합니다.
+**Security** tab of this repository → **Report a vulnerability**
 
-## 이 앱의 범위에서 살펴볼 것
+Tell us how to reproduce the problem, what it affects and, if you can, how to fix it. English and Korean are both fine. We will publish the details after a fix is available.
 
-- 앱은 사용자가 지정한 프린터에 네트워크(TCP)나 블루투스로 데이터를 보냅니다. 사용자가 고르지 않은 주소로 전송되게 만들 수 있는 문제
-- 양식 파일이나 이미지를 열 때 생기는 문제 (경로 조작, 잘못된 파일로 인한 충돌이나 코드 실행)
-- 화면(웹뷰)에서 Rust 명령을 허용 범위 밖으로 부를 수 있는 문제
+## What to look for
+
+- Ways to make the app send data to an address the user did not choose. The app sends print jobs over the network (TCP) to printers the user has added
+- Problems when opening label files, images, CSV files or Excel files, such as crashes, code execution or access to other files
+- Ways for the app's web view to call Rust commands, or to read and write files, beyond what is allowed
+- Ways to make the app install an update that was not signed by this project
+
+The connection to the printer is plain TCP with no encryption or sign-in. This is how ZPL printers usually work on port 9100, so use them on a network you trust.

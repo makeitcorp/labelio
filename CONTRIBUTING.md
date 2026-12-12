@@ -1,45 +1,52 @@
-# 기여 안내
+English | [한국어](CONTRIBUTING.ko.md)
 
-관심 가져 주셔서 고맙습니다. 이슈와 PR은 한국어나 영어 어느 쪽으로 써도 됩니다.
+# Contributing
 
-## 시작하기 전에
+Thank you for your interest. Issues and pull requests can be in English or Korean.
 
-- 버그나 작은 수정은 바로 PR을 보내도 됩니다.
-- 기능 추가나 구조 변경은 먼저 이슈로 이야기해 주세요. 방향이 맞지 않으면 작업이 헛수고가 됩니다.
-- 새 프린터 지원은 「프린터 지원 요청」 이슈 양식을 써 주세요. 기종, 해상도, 연결 방식이 필요합니다.
+## Before you start
 
-## 개발 환경
+- For bugs and small fixes, you can open a pull request right away.
+- For new features or larger changes, please open an issue first so we can agree on the direction before you spend time on it.
+- For a new printer, use the "Printer support" issue form. We need the model, the resolution and how it connects.
 
-README의 「개발 환경」을 따라 준비한 뒤:
+## Setup
+
+Follow "Run from source" in the [README](README.md), then:
 
 ```bash
 npm install
 npm run tauri dev
 ```
 
-## PR 보내기 전 확인
+You do not need a printer. Use a fake printer on `127.0.0.1` for tests.
+
+## Check before you open a pull request
 
 ```bash
-npm run build                                              # 타입 검사 + 화면 빌드
+npm test
+npm run build                                              # type check and frontend build
 cd src-tauri
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-## 브랜치
+## Branches
 
-- 기본 브랜치는 `develop`입니다. `feature/짧은-이름` 브랜치를 만들어 `develop`으로 PR을 보내 주세요.
-- `main`은 릴리스 전용입니다.
+- The default branch is `develop`. Create a `feature/short-name` branch and open your pull request against `develop`.
+- `main` is for releases only.
 
-## 지켜 주세요
+## Please keep to these rules
 
-- **실제 환경 값을 넣지 않습니다.** 프린터 IP, 기기 이름·시리얼, 회사나 고객의 라벨 양식, 비밀값은 커밋하지 않습니다. 예시는 `192.0.2.10` 같은 문서용 주소와 가짜 데이터를 씁니다.
-- **미리보기와 인쇄가 같아야 합니다.** 인쇄 결과는 앱이 그린 비트맵에서만 나옵니다. 프린터 내장 글꼴이나 프린터 쪽 QR 명령에 기대는 코드는 받지 않습니다.
-- **인쇄는 사용자가 누를 때만 일어납니다.** 라벨은 소모품입니다. 자동으로 시험 인쇄를 보내는 코드나 테스트를 넣지 않습니다.
-- 프린터 관련 변경은 PR에 시험한 기종과 라벨 크기를 적어 주세요. 실물로 확인하지 못했다면 그렇다고 적어 주세요.
-- 사용자에게 보이는 변경은 `CHANGELOG.md`의 `Unreleased`에 한 줄 추가합니다.
+- **Do not commit real data.** This includes printer IP addresses, device names, serial numbers, label designs from a company or customer, and secrets. Use documentation addresses such as `192.0.2.10` and made-up data.
+- **The preview must match the print.** Printed output comes only from the bitmap the app draws. We do not accept code that relies on printer fonts or on the printer's own QR code or barcode commands.
+- **Print only when the user asks.** Labels cost money. Do not add code or tests that send test prints by themselves.
+- For changes that affect printing, write the printer model and label size you tested in the pull request. If you could not test on a real printer, say so.
+- For changes users will notice, add a line in English under `Unreleased` in `CHANGELOG.md`.
+- The app's interface is in Korean. If you do not write Korean, use English text in your pull request and say so. We will help with the wording.
+- When you change README, CONTRIBUTING or SECURITY, update both the English and Korean versions. If you can only write one, say so in the pull request.
 
-## 라이선스
+## License
 
-보내 주신 기여는 이 저장소의 [MIT 라이선스](LICENSE)로 배포됩니다. 다른 프로젝트의 코드를 옮겨 올 때는 라이선스가 맞는지 확인하고 원저작권 표시를 남겨 주세요.
+Your contributions are released under this project's [MIT license](LICENSE). If you bring in code from another project, check that its license is compatible and keep the original copyright notice.
