@@ -16,6 +16,7 @@ Built with Tauri 2 (Rust), React and TypeScript.
 
 - **Not tested on a real printer yet.** So far, ZPL print jobs have only been sent to a fake TCP printer. The ZPL it received was turned back into an image and matched the preview. TSPL has only been checked by automated tests.
 - **Barcodes have only been read by software decoders**, not scanned from printed labels.
+- **The web version is still being prepared.** Its printer connections have only been checked with fake devices.
 - **The app has only been run on macOS.** Build settings for Windows and Linux exist, but nobody has checked them.
 - **The app's interface is in Korean only.** There is no English interface.
 - The file format and behavior may change.
@@ -89,6 +90,19 @@ After that, the app tells you when a new version is available.
 Only do this for a file you downloaded from the release page above. The Windows installer is not signed either, so Windows may show a warning.
 
 To build the app yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Use it on the web
+
+The web version runs in the browser without installing anything: <https://makeitcorp.github.io/labelio/>. It is still being prepared (see [Status](#status)).
+
+| Browser | Edit and save files | Bluetooth LE | USB | Serial | Network printer |
+|---|---|---|---|---|---|
+| Chrome, Edge (desktop) | Yes | Yes | Yes, rarely on Windows | Yes | No |
+| Chrome (Android) | Yes | Yes | Yes | Bluetooth only | No |
+| Firefox (desktop) | Yes | No | No | 151 or later | No |
+| Safari, and every browser on iPad and iPhone | Yes | No | No | No | No |
+
+"Yes" means the browser allows the connection. None of them has been tested with a real printer. On Windows the system's printer driver usually holds a USB printer, so the browser cannot open it. Browsers cannot reach network printers on port 9100: use the desktop app for those.
 
 ## How to use it
 

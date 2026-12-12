@@ -11,6 +11,7 @@ import {
 } from "react";
 import { Group, Layer, Rect, Shape, Stage } from "react-konva";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { LabelDoc, LabelElement } from "../model/types";
 import { applyVars } from "../model/vars";
 import { useDocStore } from "../store/doc-store";
@@ -40,17 +41,48 @@ import { addRotation, rotateElement } from "./rotate";
 import { activeGuides, snapLines, snapMove, type SnapLines } from "./snap";
 import { TextEditor } from "./TextEditor";
 import { useCanvasColors } from "./theme";
-import { clampView, fitView, toLabel, toScreen, zoomAt, type View } from "./view";
+import { isDoubleTap, touchHandle, TOUCH_SIZE, type Tap } from "./touch";
+import { clampView, fitView, pinchView, toLabel, toScreen, zoomAt, type View } from "./view";
 
 // 화면 px 기준 거리
 const SNAP_PX = 6;
 const HIT_PX = 4;
 const HANDLE_HIT_PX = 8;
 const DRAG_START_PX = 3;
+const TOUCH_HIT_PX = 16;
+const PEN_HANDLE_HIT_PX = 12;
+/** 이보다 적게 움직이면 끌기가 아니라 누르기로 본다 */
+const SLOP_PX: Record<string, number> = { touch: 8, pen: 4 };
+const LONG_PRESS_MS = 500;
+
+/** 길게 누른 요소와 자리. 메뉴는 이 값을 받는 쪽이 띄운다 */
+export interface LongPress {
+  clientX: number;
+  clientY: number;
+  elementId: string;
+}
+
+/** 지금 session을 몰고 있는 포인터 */
+interface Press {
+  pointerId: number;
+  type: string;
+  at: Point;
+  moved: boolean;
+  /** 두 손가락이나 시스템이 가로채면 되돌릴 선택 */
+  selected: string[];
+  timer?: ReturnType<typeof setTimeout>;
+}
 
 /** 누르고 있는 동안의 작업 한 번 */
 type Session =
   | { kind: "pan"; from: Point; view: View }
+  | {
+      kind: "pinch";
+      ids: [number, number];
+      from: [Point, Point];
+      view: View;
+      last: View;
+    }
   | {
       kind: "move";
       from: Point;
@@ -88,7 +120,7 @@ const fillVars = (doc: LabelDoc) => {
 
 const NO_GUIDES: SnapLines = { x: [], y: [] };
 
-export function EditorCanvas() {
+export function EditorCanvas({ onLongPress }: { onLongPress?: (press: LongPress) => void }) {
   const doc = useDocStore((s) => s.doc);
   const selectedIds = useDocStore((s) => s.selectedIds);
   const previewVars = useDocStore((s) => s.previewVars);
@@ -96,6 +128,10 @@ export function EditorCanvas() {
 
   const surface = useRef<HTMLDivElement>(null);
   const session = useRef<Session | null>(null);
+  const press = useRef<Press | null>(null);
+  /** 화면에 닿아 있는 손가락 */
+  const fingers = useRef(new Map<number, Point>());
+  const lastTap = useRef<Tap | null>(null);
   /** 사용자가 확대·이동하기 전까지는 창 크기를 따라 맞춘다 */
   const autoFit = useRef(true);
   const [area, setArea] = useState<Size>({ width: 0, height: 0 });
@@ -105,6 +141,12 @@ export function EditorCanvas() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [panMode, setPanMode] = useState(false);
   const [panning, setPanning] = useState(false);
+  const [pointerType, setPointerType] = useState(() =>
+    window.matchMedia("(pointer: coarse)").matches ? "touch" : "mouse",
+  );
+  const [lift, setLift] = useState(0);
+  const touch = pointerType === "touch";
+  const mouse = pointerType === "mouse";
 
   const shown = useMemo(
     () => (previewVars ? applyVars(doc, previewVars) : doc),
@@ -189,16 +231,24 @@ export function EditorCanvas() {
     };
     const onGestureChange = (e: Event) => {
       e.preventDefault();
+      // 아이패드는 손가락 확대를 포인터 이벤트로도 보내서 두 번 커진다
+      if (fingers.current.size > 0) return;
       const g = e as Event & { scale: number; clientX: number; clientY: number };
       const factor = g.scale / lastScale;
       lastScale = g.scale;
       const at = local(g);
       moveView((v) => zoomAt(v, at, factor));
     };
+    // 손을 뗀 뒤 따라오는 가짜 마우스 이벤트가 방금 연 입력칸이나 메뉴의 포커스를 뺏는다
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.cancelable && !(e.target instanceof HTMLTextAreaElement)) e.preventDefault();
+    };
+    node.addEventListener("touchend", onTouchEnd, { passive: false });
     node.addEventListener("wheel", onWheel, { passive: false });
     node.addEventListener("gesturestart", onGestureStart);
     node.addEventListener("gesturechange", onGestureChange);
     return () => {
+      node.removeEventListener("touchend", onTouchEnd);
       node.removeEventListener("wheel", onWheel);
       node.removeEventListener("gesturestart", onGestureStart);
       node.removeEventListener("gesturechange", onGestureChange);
@@ -251,17 +301,100 @@ export function EditorCanvas() {
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
 
-  const handleAt = (el: LabelElement, at: Point): Handle | undefined =>
-    handlesFor(el).find((h) => {
+  const handleAt = (el: LabelElement, at: Point, type: string): Handle | undefined => {
+    if (type === "touch") return touchHandle(el, view, at, HANDLE_OUTSET);
+    const reach = type === "pen" ? PEN_HANDLE_HIT_PX : HANDLE_HIT_PX;
+    return handlesFor(el).find((h) => {
       const p = toScreen(view, handlePoint(el, h, HANDLE_OUTSET / view.scale));
-      return Math.max(Math.abs(p.x - at.x), Math.abs(p.y - at.y)) <= HANDLE_HIT_PX;
+      return Math.max(Math.abs(p.x - at.x), Math.abs(p.y - at.y)) <= reach;
     });
+  };
+
+  const hitAt = (elements: LabelElement[], at: Point, type: string): LabelElement | null => {
+    const p = toLabel(view, at);
+    return (
+      hitTest(elements, p, HIT_PX / view.scale) ??
+      (type === "touch" ? hitTest(elements, p, TOUCH_HIT_PX / view.scale) : null) ??
+      null
+    );
+  };
+
+  const clearSession = () => {
+    clearTimeout(press.current?.timer);
+    press.current = null;
+    session.current = null;
+    setGuides(NO_GUIDES);
+    setMarquee(null);
+    setPanning(false);
+  };
+
+  /** 누르기 전으로 되돌린다 */
+  const cancelSession = () => {
+    const s = session.current;
+    const store = useDocStore.getState();
+    if (s && "before" in s) store.setTransient(s.before);
+    if (s && press.current) store.select(press.current.selected);
+    clearSession();
+  };
+
+  const startPinch = () => {
+    const [a, b] = [...fingers.current];
+    session.current = {
+      kind: "pinch",
+      ids: [a[0], b[0]],
+      from: [a[1], b[1]],
+      view,
+      last: view,
+    };
+  };
+
+  const startPress = (e: PointerEvent, at: Point) => {
+    const { clientX, clientY, pointerType: type } = e;
+    const { selectedIds: before, doc: now } = useDocStore.getState();
+    press.current = { pointerId: e.pointerId, type, at, moved: false, selected: before };
+    if (type === "mouse" || !onLongPress) return;
+    const { elements } = fillVars(now);
+    const p = toLabel(view, at);
+    const hit =
+      hitAt(elements, at, type) ??
+      // 끌 때와 같이, 선택한 상자는 빈 속을 눌러도 된다
+      elements.find(
+        (el) => before.includes(el.id) && !el.hidden && containsPoint(elementBounds(el), p),
+      );
+    if (!hit) return;
+    press.current.timer = setTimeout(() => {
+      cancelSession();
+      lastTap.current = null;
+      if (!before.includes(hit.id)) useDocStore.getState().select([hit.id]);
+      onLongPress({ clientX, clientY, elementId: hit.id });
+    }, LONG_PRESS_MS);
+  };
+
+  // 사라진 화면에서 길게 누르기가 불리지 않게 한다
+  useEffect(() => () => clearTimeout(press.current?.timer), []);
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.target instanceof HTMLTextAreaElement || session.current) return;
+    if (e.target instanceof HTMLTextAreaElement) return;
+    const type = e.pointerType || "mouse";
+    const at = pointOf(e);
+    if (type === "touch") {
+      // 펜이나 마우스로 작업하는 동안 닿은 손바닥
+      if (session.current && press.current && press.current.type !== "touch") return;
+      if (e.isPrimary) {
+        // 끝을 못 받은 손가락이 남아 있으면 한 손가락도 두 손가락으로 보인다
+        if (session.current) cancelSession();
+        fingers.current.clear();
+      }
+    } else if (type === "pen" && session.current && press.current?.type !== "pen") {
+      cancelSession();
+      fingers.current.clear();
+    }
+    if (type !== "touch" && session.current) return;
+    setPointerType(type);
     // 패널 입력칸이 blur로 값을 확정한 뒤에 선택을 바꿔야 엉뚱한 요소에 적용되지 않는다
     surface.current?.focus({ preventScroll: true });
-    const at = pointOf(e);
+    // 입력이 끝나면 올려 둔 캔버스가 내려와 자리가 달라지므로, 이 누르기는 끝내기로만 쓴다
+    if (editingId && type !== "mouse") return;
     const capture = () => {
       try {
         surface.current?.setPointerCapture(e.pointerId);
@@ -270,8 +403,22 @@ export function EditorCanvas() {
       }
     };
 
+    if (type === "touch") {
+      fingers.current.set(e.pointerId, at);
+      if (fingers.current.size > 1) {
+        capture();
+        if (fingers.current.size === 2) {
+          cancelSession();
+          startPinch();
+        }
+        return;
+      }
+    }
+
     if (e.button === 1 || (e.button === 0 && panMode)) {
       e.preventDefault();
+      startPress(e, at);
+      clearTimeout(press.current?.timer);
       session.current = { kind: "pan", from: at, view };
       setPanning(true);
       capture();
@@ -279,6 +426,7 @@ export function EditorCanvas() {
     }
     if (e.button !== 0) return;
     capture();
+    startPress(e, at);
 
     const store = useDocStore.getState();
     const before = store.doc;
@@ -287,8 +435,9 @@ export function EditorCanvas() {
     const only = chosen.length === 1 && !chosen[0].locked ? chosen[0] : null;
 
     if (only) {
-      const { knob } = rotateHandle(only, view);
-      if (Math.hypot(knob.x - at.x, knob.y - at.y) <= HANDLE_HIT_PX + 2) {
+      const { knob } = rotateHandle(only, view, area.height, touch);
+      const reach = type === "touch" ? TOUCH_SIZE / 2 : HANDLE_HIT_PX + 2;
+      if (Math.hypot(knob.x - at.x, knob.y - at.y) <= reach) {
         const b = elementBounds(only);
         const center = toScreen(view, { x: b.x + b.width / 2, y: b.y + b.height / 2 });
         session.current = {
@@ -302,7 +451,7 @@ export function EditorCanvas() {
       }
     }
 
-    const handle = only && handleAt(only, at);
+    const handle = only && handleAt(only, at, type);
     if (only && handle) {
       session.current = {
         kind: "resize",
@@ -317,10 +466,14 @@ export function EditorCanvas() {
 
     const p = toLabel(view, at);
     const hit =
-      hitTest(now.elements, p, HIT_PX / view.scale) ??
+      hitAt(now.elements, at, type) ??
       // 테두리만 있는 상자도 선택한 뒤에는 속을 잡고 옮길 수 있다
       (only && containsPoint(elementBounds(only), p) ? only : null);
 
+    if (!hit && type === "touch") {
+      session.current = { kind: "pan", from: at, view };
+      return;
+    }
     if (!hit) {
       const keep = e.shiftKey ? store.selectedIds : [];
       if (!e.shiftKey) store.select([]);
@@ -355,9 +508,31 @@ export function EditorCanvas() {
   };
 
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const at = pointOf(e);
+    if (fingers.current.has(e.pointerId)) fingers.current.set(e.pointerId, at);
     const s = session.current;
     if (!s) return;
-    const at = pointOf(e);
+
+    if (s.kind === "pinch") {
+      const [a, b] = s.ids.map((id) => fingers.current.get(id));
+      if (!a || !b) return;
+      const next = clampView(pinchView(s.view, s.from, [a, b]), area, doc.label);
+      s.last = next;
+      moveView(() => next);
+      return;
+    }
+
+    const held = press.current;
+    if (held?.pointerId !== e.pointerId) return;
+    if (held.type !== "mouse" && !held.moved) {
+      const moved = Math.hypot(at.x - held.at.x, at.y - held.at.y);
+      if (moved < (SLOP_PX[held.type] ?? DRAG_START_PX)) return;
+      held.moved = true;
+      clearTimeout(held.timer);
+      // 떨림으로 보고 넘긴 거리만큼 한 번에 튀지 않게 여기서부터 센다
+      if (s.kind === "rotate") s.fromAngle = angleOf(s.center, at);
+      else if (s.kind !== "marquee") s.from = at;
+    }
     const store = useDocStore.getState();
 
     if (s.kind === "pan") {
@@ -455,29 +630,78 @@ export function EditorCanvas() {
     setGuides(e.altKey ? NO_GUIDES : resizeGuides(after, s.handle, s.shown, s.lines));
   };
 
-  const onPointerUp = () => {
+  /** 손가락을 뗐을 때 두 손가락 작업을 정리한다. 처리했으면 true */
+  const endFinger = (pointerId: number): boolean => {
+    fingers.current.delete(pointerId);
     const s = session.current;
+    if (s?.kind !== "pinch") return false;
+    if (!s.ids.includes(pointerId)) return true;
+    const rest = s.ids.find((id) => id !== pointerId)!;
+    const from = fingers.current.get(rest);
+    clearSession();
+    if (from) {
+      // 남은 손가락으로 이어서 옮긴다
+      session.current = { kind: "pan", from, view: s.last };
+      const { selectedIds: selected } = useDocStore.getState();
+      press.current = { pointerId: rest, type: "touch", at: from, moved: true, selected };
+    }
+    return true;
+  };
+
+  const onPointerCancel = (e: PointerEvent) => {
+    if (endFinger(e.pointerId)) return;
+    if (press.current?.pointerId === e.pointerId) cancelSession();
+  };
+
+  const onPointerUp = (e: PointerEvent) => {
+    if (endFinger(e.pointerId)) return;
+    const s = session.current;
+    const held = press.current;
+    if (held?.pointerId !== e.pointerId) return;
+    clearSession();
     if (!s) return;
-    session.current = null;
-    setGuides(NO_GUIDES);
-    setMarquee(null);
-    setPanning(false);
     const store = useDocStore.getState();
-    if (s.kind === "resize" || s.kind === "rotate" || (s.kind === "move" && s.started)) store.commitTransient(s.before);
-    else if (s.kind === "move" && s.clickId) store.select([s.clickId]);
+    if (held.type !== "mouse" && !held.moved) {
+      const tap = { at: held.at, time: e.timeStamp };
+      if (isDoubleTap(lastTap.current, tap) && editAt(tap.at, held.type)) {
+        lastTap.current = null;
+        return;
+      }
+      lastTap.current = tap;
+      // 넓힌 손잡이 자리나 빈 곳을 톡 누른 것이면 그 자리에 있는 것을 고른다
+      if (s.kind === "resize" || s.kind === "rotate" || s.kind === "pan") {
+        const now = fillVars(store.doc).elements;
+        const inside =
+          "shown" in s && containsPoint(elementBounds(s.shown), toLabel(view, tap.at));
+        const hit = hitAt(now, tap.at, held.type) ?? (inside ? s.shown : null);
+        store.select(hit ? [hit.id] : []);
+        return;
+      }
+    }
+    if (s.kind === "resize" || s.kind === "rotate" || (s.kind === "move" && s.started)) {
+      store.commitTransient(s.before);
+    } else if (s.kind === "move" && s.clickId && !held.moved) {
+      store.select([s.clickId]);
+    }
+  };
+
+  const editAt = (at: Point, type: string): boolean => {
+    const hit = hitAt(fillVars(useDocStore.getState().doc).elements, at, type);
+    if (hit?.type !== "text") return false;
+    useDocStore.getState().select([hit.id]);
+    setEditingId(hit.id);
+    return true;
   };
 
   const onDoubleClick = (e: MouseEvent) => {
-    if (e.target instanceof HTMLTextAreaElement || panMode) return;
-    const now = fillVars(useDocStore.getState().doc);
-    const hit = hitTest(now.elements, toLabel(view, pointOf(e)), HIT_PX / view.scale);
-    if (hit?.type !== "text") return;
-    useDocStore.getState().select([hit.id]);
-    setEditingId(hit.id);
+    // 터치·펜의 두 번 누르기는 onPointerUp에서 직접 센다
+    if (e.target instanceof HTMLTextAreaElement || panMode || pointerType !== "mouse") return;
+    editAt(pointOf(e), "mouse");
   };
 
   const finishEditing = (text: string) => {
     setEditingId(null);
+    setLift(0);
     if (editing?.type !== "text" || text === editing.text) return;
     const { removeElements, updateElement } = useDocStore.getState();
     // 빈 글자는 화면에 안 보여서 남겨 두면 다시 고를 수 없다
@@ -486,17 +710,30 @@ export function EditorCanvas() {
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-muted">
+    // 터치에서는 브라우저가 입력칸을 보여 주려고 안쪽을 스크롤하면 좌표가 어긋나 clip으로 막는다
+    <div
+      className={cn("relative h-full w-full bg-muted", mouse ? "overflow-hidden" : "overflow-clip")}
+    >
       <div
         ref={surface}
         tabIndex={-1}
-        className="absolute inset-0 touch-none overflow-hidden outline-none"
-        style={{ cursor: panning ? "grabbing" : panMode ? "grab" : "default" }}
+        className={cn(
+          "absolute inset-0 touch-none outline-none select-none [-webkit-tap-highlight-color:transparent] [-webkit-touch-callout:none]",
+          mouse ? "overflow-hidden" : "overflow-clip",
+        )}
+        style={{
+          cursor: panning ? "grabbing" : panMode ? "grab" : "default",
+          transform: lift ? `translateY(${-lift}px)` : undefined,
+        }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerCancel={onPointerCancel}
         onDoubleClick={onDoubleClick}
+        onContextMenu={(e) => {
+          // 길게 누르면 브라우저 메뉴가 뜬다. 마우스 오른쪽 단추는 그대로 둔다
+          if (!mouse) e.preventDefault();
+        }}
       >
         {ready && (
           <Stage width={area.width} height={area.height} listening={false}>
@@ -539,6 +776,8 @@ export function EditorCanvas() {
               <SelectionOverlay
                 selected={selected}
                 showHandles={!marquee}
+                areaHeight={area.height}
+                touch={touch}
                 view={view}
                 colors={colors}
               />
@@ -548,7 +787,14 @@ export function EditorCanvas() {
           </Stage>
         )}
         {editing?.type === "text" && (
-          <TextEditor key={editing.id} element={editing} view={view} onFinish={finishEditing} />
+          <TextEditor
+            key={editing.id}
+            element={editing}
+            view={view}
+            onFinish={finishEditing}
+            lift={lift}
+            onLift={mouse ? undefined : setLift}
+          />
         )}
       </div>
       {printRotation !== 0 && ready && (
@@ -561,7 +807,7 @@ export function EditorCanvas() {
           인쇄 방향 {printRotation}°
         </div>
       )}
-      <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
+      <div className="absolute right-3 bottom-3 flex touch-manipulation items-center gap-0.5 rounded-lg border border-border bg-background p-0.5 pointer-coarse:[&_button]:size-11">
         <Button variant="ghost" size="icon-sm" aria-label="축소" title="축소" onClick={() => zoomBy(1 / 1.25)}>
           <Minus />
         </Button>

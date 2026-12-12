@@ -40,6 +40,16 @@ export function zoomAt(view: View, at: Point, factor: number): View {
   return { scale, x: at.x - (at.x - view.x) * k, y: at.y - (at.y - view.y) * k };
 }
 
+/** 두 손가락이 from에서 to로 움직였을 때의 화면. 손가락 사이에 있던 자리가 계속 그 사이에 있다 */
+export function pinchView(view: View, from: [Point, Point], to: [Point, Point]): View {
+  const middle = ([a, b]: [Point, Point]) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const spread = ([a, b]: [Point, Point]) => Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+  const start = middle(from);
+  const end = middle(to);
+  const zoomed = zoomAt(view, start, spread(to) / spread(from));
+  return { ...zoomed, x: zoomed.x + end.x - start.x, y: zoomed.y + end.y - start.y };
+}
+
 function clampAxis(pos: number, size: number, area: number): number {
   const free = area - size;
   if (free >= 0) {

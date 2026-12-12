@@ -9,11 +9,11 @@ The editor screens do not know what they run on. Everything they need from outsi
 | Platform | File | Status |
 |---|---|---|
 | Desktop app (Tauri) | `src/platform/tauri.ts` | Complete. This is the app people install |
-| Web browser | `src/platform/web.ts` | Skeleton. Not released |
+| Web browser | `src/platform/web/` | Works, but not released. Printer connections have not been tested on real printers |
 | Mobile | None | Not started |
 | Memory | `src/platform/memory.ts` | For tests only |
 
-In a browser you can edit labels, open and download label files, and save a PNG. You can also paste or type a data table. Everything else is missing: the black and white print preview, printing, printer command files, opening CSV or Excel files, and the list of installed fonts. The PNG is the image before it is turned into black and white, so it is not exactly what a printer would print.
+In a browser, printers are connected through Web Bluetooth, Web Serial or WebUSB, or the commands are downloaded as a file. Niimbot printers use the niimbluelib library. The list of installed fonts is missing, and network printers cannot be reached.
 
 ## Capabilities
 
@@ -36,7 +36,7 @@ Two rules keep this working:
 
 ## Adding a platform
 
-1. Create `src/platform/<name>.ts` and implement `Platform`. `web.ts` is the shortest example.
+1. Create `src/platform/<name>.ts` and implement `Platform`. `src/platform/web/index.ts` is an example.
 2. Set each capability honestly. If one is `false`, its methods must throw an error with a message for the user, in Korean like the rest of the app.
 3. Choose it in `src/platform/index.ts`. This is the only file that looks at where the app is running.
 4. Add tests like the ones in `src/platform/platform.test.ts`.
@@ -45,11 +45,13 @@ Two rules keep this working:
 
 Cancelling a file window is not an error. Return `null` or `false` as described in `types.ts`.
 
-Do not rewrite the black and white conversion or the printer commands in TypeScript. They must be exactly the same on every platform, so the plan is to compile the Rust code to WebAssembly for the browser. That work has not been done.
+Do not rewrite the black and white conversion or the printer commands in TypeScript. They must be exactly the same on every platform, so the browser runs the same Rust code compiled to WebAssembly.
 
 ## Building for the web
 
 ```bash
+rustup target add wasm32-unknown-unknown
+npm run build:wasm -- --install   # first time only
 npm run build:web
 ```
 

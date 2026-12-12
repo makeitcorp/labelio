@@ -4,7 +4,7 @@ use serde::Serialize;
 
 use crate::{
     fields::{FieldDef, FieldKind, normalize, text},
-    language::{Capabilities, Language},
+    language::{Capabilities, Language, check_settings},
     profile::PrinterProfile,
     transport::TransportKind,
 };
@@ -21,7 +21,7 @@ pub struct DriverList {
 }
 
 #[derive(Debug, Serialize)]
-struct LanguageInfo {
+pub struct LanguageInfo {
     id: &'static str,
     name: &'static str,
     capabilities: Capabilities,
@@ -36,6 +36,29 @@ struct TransportInfo {
     fields: Vec<FieldDef>,
 }
 
+pub fn describe_languages(languages: &[Box<dyn Language>]) -> Vec<LanguageInfo> {
+    languages
+        .iter()
+        .map(|l| LanguageInfo {
+            id: l.id(),
+            name: l.name(),
+            capabilities: l.capabilities(),
+            options: l.options(),
+        })
+        .collect()
+}
+
+pub fn find_language<'a>(
+    languages: &'a [Box<dyn Language>],
+    id: &str,
+) -> Result<&'a dyn Language, String> {
+    languages
+        .iter()
+        .find(|l| l.id() == id)
+        .map(AsRef::as_ref)
+        .ok_or_else(|| format!("이 버전에서 지원하지 않는 프린터 언어입니다: {id}"))
+}
+
 impl Registry {
     pub fn new(languages: Vec<Box<dyn Language>>, transports: Vec<Box<dyn TransportKind>>) -> Self {
         Self {
@@ -46,16 +69,7 @@ impl Registry {
 
     pub fn describe(&self) -> DriverList {
         DriverList {
-            languages: self
-                .languages
-                .iter()
-                .map(|l| LanguageInfo {
-                    id: l.id(),
-                    name: l.name(),
-                    capabilities: l.capabilities(),
-                    options: l.options(),
-                })
-                .collect(),
+            languages: describe_languages(&self.languages),
             transports: self
                 .transports
                 .iter()
@@ -70,11 +84,7 @@ impl Registry {
     }
 
     pub fn language(&self, id: &str) -> Result<&dyn Language, String> {
-        self.languages
-            .iter()
-            .find(|l| l.id() == id)
-            .map(AsRef::as_ref)
-            .ok_or_else(|| format!("이 버전에서 지원하지 않는 프린터 언어입니다: {id}"))
+        find_language(&self.languages, id)
     }
 
     pub fn transport(&self, id: &str) -> Result<&dyn TransportKind, String> {
@@ -93,14 +103,11 @@ impl Registry {
         }
         let language = self.language(&profile.language)?;
         let transport = self.transport(&profile.transport.kind)?;
-        let capabilities = language.capabilities();
-        capabilities.check_dpi(profile.dpi)?;
-        capabilities.check_media(&profile.media.clone().unwrap_or_default())?;
-        profile.media = profile.media.filter(|m| *m != Default::default());
+        language.capabilities().check_dpi(profile.dpi)?;
+        (profile.media, profile.options) =
+            check_settings(language, profile.dpi, profile.media, profile.options)?.into_saved();
         profile.transport.values = normalize(&transport.fields(), profile.transport.values)?;
         transport.create(&profile.transport.values)?;
-        let options = normalize(&language.options(), profile.options.unwrap_or_default())?;
-        profile.options = Some(options).filter(|o| !o.is_empty());
         Ok(profile)
     }
 

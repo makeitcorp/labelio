@@ -19,7 +19,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PrintDialog } from "./print-dialog";
 import { PrinterManager } from "./printer-manager";
-import { canAskStatus, writesFile } from "./profile";
+import { canAskStatus, fileOutput } from "./profile";
 import { usePrinters, type StatusState } from "./use-printers";
 
 function StatusIcon({ status, error, loading }: StatusState) {
@@ -36,7 +36,7 @@ export function PrintControls() {
   const [printing, setPrinting] = React.useState(false);
 
   const hasStatus = selected !== null && canAskStatus(drivers, selected);
-  const toFile = selected !== null && writesFile(drivers, selected);
+  const toFile = selected && fileOutput(drivers, selected);
 
   const statusText = statusState.loading
     ? "프린터 상태를 확인하는 중"

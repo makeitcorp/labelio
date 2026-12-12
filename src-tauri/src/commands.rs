@@ -8,10 +8,12 @@ use std::{
 use base64::{Engine, prelude::BASE64_STANDARD};
 use labelio_core::{
     language::PrintSettings,
-    mono::{MonoOptions, png_data_url_to_mono},
-    printer::{PrintJob, Printer, PrinterStatus, export},
+    mono::MonoOptions,
+    pages::{MonoPreview, PrintPage, prepare_pages, preview},
+    printer::{Printer, PrinterStatus, export},
     profile::PrinterProfile,
     registry::{DriverList, Registry},
+    table::{TableReadOptions, extensions},
 };
 use serde::{Deserialize, Serialize};
 use tauri::State;
@@ -21,31 +23,12 @@ use crate::{
     fonts,
     picked::{PickedFiles, PickedPaths},
     printer::store::ProfileStore,
-    table::{self, TableRead, TableReadOptions},
+    table::{self, TableFile},
 };
-
-/// 장수 칸에 잘못 친 큰 수로 라벨을 다 쓰지 않게 막는다
-const MAX_COPIES: u32 = 999;
 
 type Store<'a> = State<'a, Arc<ProfileStore>>;
 type Drivers<'a> = State<'a, Arc<Registry>>;
 type Picked<'a> = State<'a, Arc<PickedFiles>>;
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PrintPage {
-    png_data_url: String,
-    copies: u32,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MonoPreview {
-    width: u32,
-    height: u32,
-    png_data_url: String,
-    black_ratio: f64,
-}
 
 /// 무엇의 명령으로 저장할지
 #[derive(Debug, Deserialize)]
@@ -176,7 +159,7 @@ pub async fn pick_table_file(
             .file()
             .set_parent(&window)
             .set_title("표 파일 열기")
-            .add_filter("CSV, 엑셀", &table::extensions())
+            .add_filter("CSV, 엑셀", &extensions())
             .blocking_pick_file();
         file.map(|file| allow(&picked.tables, file)).transpose()
     })
@@ -208,7 +191,7 @@ pub async fn read_table(
     picked: Picked<'_>,
     path: String,
     options: TableReadOptions,
-) -> Result<TableRead, String> {
+) -> Result<TableFile, String> {
     let picked = Arc::clone(&picked);
     blocking(move || table::read(&picked.tables, &path, &options)).await
 }
@@ -277,46 +260,6 @@ fn export_to(
     })
 }
 
-fn preview(png_data_url: &str, options: MonoOptions) -> Result<MonoPreview, String> {
-    let bitmap = png_data_url_to_mono(png_data_url, options)?;
-    Ok(MonoPreview {
-        width: bitmap.width,
-        height: bitmap.height,
-        png_data_url: bitmap.to_png_data_url()?,
-        black_ratio: bitmap.black_ratio(),
-    })
-}
-
-/// 뒤쪽 장이 잘못됐는데 앞 장이 먼저 인쇄되는 일이 없게, 연결하기 전에 전부 변환한다
-fn prepare_pages(
-    pages: &[PrintPage],
-    options: MonoOptions,
-) -> Result<(Vec<PrintJob>, u32), String> {
-    if pages.is_empty() {
-        return Err("인쇄할 라벨이 없습니다.".into());
-    }
-    let mut sent = 0u32;
-    let mut jobs = Vec::with_capacity(pages.len());
-    for (i, page) in pages.iter().enumerate() {
-        let number = i + 1;
-        if !(1..=MAX_COPIES).contains(&page.copies) {
-            return Err(format!(
-                "{number}번째 장: 장수는 1~{MAX_COPIES} 사이로 입력해 주세요."
-            ));
-        }
-        sent = sent
-            .checked_add(page.copies)
-            .ok_or("인쇄할 장수가 너무 많습니다.")?;
-        jobs.push(PrintJob {
-            bitmap: png_data_url_to_mono(&page.png_data_url, options)
-                .map_err(|e| format!("{number}번째 장: {e}"))?
-                .into(),
-            copies: page.copies,
-        });
-    }
-    Ok((jobs, sent))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -336,62 +279,6 @@ mod tests {
         }
         .to_png_data_url()
         .unwrap()
-    }
-
-    #[test]
-    fn preview_matches_frontend_contract() {
-        let json = serde_json::to_value(preview(&label(), PLAIN).unwrap()).unwrap();
-        assert_eq!(json["width"], 8);
-        assert_eq!(json["height"], 1);
-        assert_eq!(json["blackRatio"], 0.5);
-        let url = json["pngDataUrl"].as_str().unwrap();
-        assert!(url.starts_with("data:image/png;base64,"));
-
-        let options: MonoOptions =
-            serde_json::from_value(serde_json::json!({ "threshold": 128, "dither": false }))
-                .unwrap();
-        assert_eq!(options.threshold, 128);
-    }
-
-    #[test]
-    fn status_matches_frontend_contract() {
-        let json = serde_json::to_value(PrinterStatus::default()).unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "online": false, "ready": false, "paused": null, "paperOut": null,
-                "ribbonOut": null, "headOpen": null, "labelWidthDots": null,
-                "labelLengthDots": null, "message": ""
-            })
-        );
-    }
-
-    #[test]
-    fn checks_every_page_before_printing() {
-        let page = |png_data_url: String, copies| PrintPage {
-            png_data_url,
-            copies,
-        };
-        let (jobs, sent) = prepare_pages(&[page(label(), 3), page(label(), 1)], PLAIN).unwrap();
-        let copies: Vec<u32> = jobs.iter().map(|job| job.copies).collect();
-        assert_eq!((copies, sent), (vec![3, 1], 4));
-
-        assert!(prepare_pages(&[], PLAIN).is_err());
-        for copies in [0, MAX_COPIES + 1] {
-            let pages = [page(label(), 1), page(label(), copies)];
-            let error = prepare_pages(&pages, PLAIN).unwrap_err();
-            assert!(error.starts_with("2번째 장"), "{error}");
-        }
-        let pages = [page(label(), 1), page("깨짐".into(), 1)];
-        let error = prepare_pages(&pages, PLAIN).unwrap_err();
-        assert!(error.starts_with("2번째 장"), "{error}");
-    }
-
-    #[test]
-    fn page_matches_frontend_contract() {
-        let page: PrintPage =
-            serde_json::from_value(serde_json::json!({ "pngDataUrl": "x", "copies": 2 })).unwrap();
-        assert_eq!((page.png_data_url.as_str(), page.copies), ("x", 2));
     }
 
     fn store() -> (tempfile::TempDir, ProfileStore) {
@@ -422,10 +309,8 @@ mod tests {
         .unwrap();
         let export = |target: serde_json::Value| {
             let target = serde_json::from_value(target).unwrap();
-            let pages = [PrintPage {
-                png_data_url: label(),
-                copies: 2,
-            }];
+            let page = serde_json::json!({ "pngDataUrl": label(), "copies": 2 });
+            let pages = [serde_json::from_value(page).unwrap()];
             export_to(&store, &drivers, &target, &pages, PLAIN)
         };
         let zpl = "^XA^PW8^LL1^LH0,0^FO0,0^GFA,1,1,1,F0^FS^PQ2^XZ";

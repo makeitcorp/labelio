@@ -25,6 +25,12 @@ export const findLanguage = (drivers: DriverList | null, id: string): LanguageIn
 export const findTransport = (drivers: DriverList | null, id: string): TransportInfo | undefined =>
   drivers?.transports.find((t) => t.id === id);
 
+/** 언어가 연결을 가리면 그 안에서만 고르게 한다 */
+export const transportsFor = (drivers: DriverList, language: LanguageInfo | undefined) =>
+  language?.transports
+    ? drivers.transports.filter((t) => language.transports!.includes(t.id))
+    : drivers.transports;
+
 export const languageLabel = (l: LanguageInfo) =>
   l.capabilities.experimental ? `${l.name} (실물 시험 전)` : l.name;
 
@@ -35,9 +41,12 @@ export function canAskStatus(drivers: DriverList | null, p: PrinterProfile): boo
   );
 }
 
-/** 파일 칸이 있는 연결은 프린터로 보내지 않고 그 파일에 쓴다 */
-export const writesFile = (drivers: DriverList | null, p: PrinterProfile): boolean =>
-  findTransport(drivers, p.transport.kind)?.fields.some((f) => f.kind === "file") === true;
+/** 프린터로 보내지 않고 정해 둔 파일에 쓰는지, 새로 내려받는지 */
+export function fileOutput(drivers: DriverList | null, p: PrinterProfile): "path" | "download" | null {
+  const transport = findTransport(drivers, p.transport.kind);
+  if (transport?.fields.some((f) => f.kind === "file")) return "path";
+  return transport?.toFile ? "download" : null;
+}
 
 /** 목록 한 줄에 보일 연결 설명. 모르는 연결이면 id라도 보여 준다 */
 export function describeProfile(drivers: DriverList | null, p: PrinterProfile): string {
@@ -107,7 +116,7 @@ const pickDpi = (dpi: number, { dpi: choices }: Capabilities) =>
 
 export function newForm(drivers: DriverList): PrinterForm {
   const language = drivers.languages[0];
-  const transport = drivers.transports[0];
+  const transport = transportsFor(drivers, language)[0];
   return {
     name: "",
     language: language?.id ?? "",

@@ -9,11 +9,11 @@
 | 플랫폼 | 파일 | 상태 |
 |---|---|---|
 | 데스크톱 앱 (Tauri) | `src/platform/tauri.ts` | 완전함. 사용자가 설치하는 앱 |
-| 웹 브라우저 | `src/platform/web.ts` | 뼈대만 있음. 배포하지 않음 |
+| 웹 브라우저 | `src/platform/web/` | 동작하지만 배포하지 않음. 프린터 연결은 실물로 시험하지 않음 |
 | 모바일 | 없음 | 시작하지 않음 |
 | 메모리 | `src/platform/memory.ts` | 테스트용 |
 
-브라우저에서는 라벨을 편집하고, 라벨 파일을 열고 내려받고, PNG를 저장할 수 있습니다. 데이터 표는 붙여넣거나 직접 입력할 수 있습니다. 나머지는 없습니다. 흑백 인쇄 미리보기, 인쇄, 프린터 명령 파일, CSV와 엑셀 열기, 깔린 글꼴 목록이 빠져 있습니다. PNG는 흑백으로 바꾸기 전 그림이라 프린터가 찍을 모양과 똑같지 않습니다.
+브라우저에서는 Web Bluetooth, Web Serial, WebUSB로 프린터에 연결하거나 명령을 파일로 내려받습니다. 님봇은 niimbluelib 라이브러리를 씁니다. 깔린 글꼴 목록은 없고, 네트워크 프린터에는 연결할 수 없습니다.
 
 ## 할 수 있는 일 (capabilities)
 
@@ -36,7 +36,7 @@
 
 ## 플랫폼 추가하기
 
-1. `src/platform/<이름>.ts`를 만들고 `Platform`을 구현합니다. 가장 짧은 예는 `web.ts`입니다.
+1. `src/platform/<이름>.ts`를 만들고 `Platform`을 구현합니다. 예는 `src/platform/web/index.ts`입니다.
 2. 할 수 있는 일을 사실대로 적습니다. `false`인 일의 메서드는 사용자가 읽을 한국어 오류를 던져야 합니다.
 3. `src/platform/index.ts`에서 고르게 합니다. 어디서 돌아가는지 보는 파일은 이것 하나뿐입니다.
 4. `src/platform/platform.test.ts`처럼 테스트를 더합니다.
@@ -45,11 +45,13 @@
 
 파일 창을 취소하는 것은 오류가 아닙니다. `types.ts`에 적힌 대로 `null`이나 `false`를 돌려주세요.
 
-흑백 변환과 프린터 명령을 TypeScript로 다시 짜지 마세요. 모든 플랫폼에서 결과가 똑같아야 하므로, 브라우저에서는 Rust 코드를 WebAssembly로 빌드해 쓸 계획입니다. 이 작업은 아직 하지 않았습니다.
+흑백 변환과 프린터 명령을 TypeScript로 다시 짜지 마세요. 모든 플랫폼에서 결과가 똑같아야 하므로, 브라우저도 같은 Rust 코드를 WebAssembly로 빌드해 씁니다.
 
 ## 웹용 빌드
 
 ```bash
+rustup target add wasm32-unknown-unknown
+npm run build:wasm -- --install   # 처음 한 번만
 npm run build:web
 ```
 

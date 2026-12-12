@@ -10,7 +10,8 @@ import {
   readProfiles,
   withLanguage,
   withTransport,
-  writesFile,
+  fileOutput,
+  transportsFor,
 } from "./profile";
 
 const field = (f: Partial<FieldDef> & Pick<FieldDef, "key" | "label" | "kind">): FieldDef => ({
@@ -150,7 +151,19 @@ describe("등록부로 판단", () => {
     expect(canAskStatus(null, profile)).toBe(false);
   });
   it("파일에 쓰는 연결을 알아본다", () => {
-    expect([writesFile(drivers, toFile), writesFile(drivers, profile)]).toEqual([true, false]);
+    expect([fileOutput(drivers, toFile), fileOutput(drivers, profile)]).toEqual(["path", null]);
+    const web = {
+      ...drivers,
+      transports: [{ id: "download", name: "", bidirectional: false, fields: [], toFile: true }],
+    };
+    expect(fileOutput(web, { ...profile, transport: { kind: "download" } })).toBe("download");
+  });
+
+  it("언어가 연결을 가리면 그 안에서만 고른다", () => {
+    const [language] = drivers.languages;
+    expect(transportsFor(drivers, language)).toBe(drivers.transports);
+    const only = { ...language, transports: [drivers.transports[1].id] };
+    expect(transportsFor(drivers, only)).toEqual([drivers.transports[1]]);
   });
   it("모르는 언어와 연결은 id로 보여 준다", () => {
     expect(describeProfile(drivers, profile)).toBe("언어A, 네트워크 192.0.2.10:9100, 203dpi");

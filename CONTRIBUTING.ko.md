@@ -31,6 +31,14 @@ npm run tauri dev
 npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 ```
 
+웹판을 빌드하려면 WebAssembly 도구가 필요합니다. 데스크톱 앱만 고친다면 필요 없습니다.
+
+```bash
+rustup target add wasm32-unknown-unknown
+npm run build:wasm -- --install
+npm run build:web
+```
+
 프린터가 없어도 됩니다. 시험할 때는 `127.0.0.1`의 가짜 프린터를 쓰거나, 파일에 쓰는 프린터를 등록하세요.
 
 ## PR 보내기 전 확인

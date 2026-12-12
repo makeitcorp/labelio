@@ -31,6 +31,14 @@ Build an installer without the signed update files:
 npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
 ```
 
+To build the web version, add the WebAssembly tools first. You do not need them if you only work on the desktop app:
+
+```bash
+rustup target add wasm32-unknown-unknown
+npm run build:wasm -- --install
+npm run build:web
+```
+
 You do not need a printer. Use a fake printer on `127.0.0.1` for tests, or add a printer that writes to a file.
 
 ## Check before you open a pull request

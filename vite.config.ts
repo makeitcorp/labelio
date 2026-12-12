@@ -3,11 +3,14 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "node:path";
 import process from "node:process";
+import { pwa } from "./web/pwa.ts";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vite.dev/config/
-export default defineConfig(() => ({
-  plugins: [react(), tailwindcss()],
+export default defineConfig(({ mode }) => ({
+  // 웹판을 하위 경로(/labelio/)에 올릴 때만 바꾼다. 앞뒤에 /를 붙인다
+  base: process.env.LABELIO_BASE || "/",
+  plugins: [react(), tailwindcss(), mode === "web" && pwa()],
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "./src") },
   },

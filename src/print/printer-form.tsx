@@ -10,6 +10,7 @@ import {
   languageLabel,
   MEDIA_LABELS,
   needsGap,
+  transportsFor,
   withLanguage,
   withTransport,
   type PrinterForm,
@@ -68,7 +69,11 @@ export function PrinterFormView({ drivers, form, busy, onChange, onSubmit, onCan
           items={drivers.languages.map((l) => ({ value: l.id, label: languageLabel(l) }))}
           onChange={(id) => {
             const next = findLanguage(drivers, id);
-            if (next) onChange(withLanguage(form, next));
+            if (!next) return;
+            const changed = withLanguage(form, next);
+            const usable = transportsFor(drivers, next);
+            const keep = usable.some((t) => t.id === form.transportKind) || !usable[0];
+            onChange(keep ? changed : withTransport(changed, usable[0]));
           }}
         />
         {capabilities?.experimental && (
@@ -88,12 +93,13 @@ export function PrinterFormView({ drivers, form, busy, onChange, onSubmit, onCan
           id="printer-transport"
           label="연결 방식"
           value={transport ? form.transportKind : ""}
-          items={drivers.transports.map((t) => ({ value: t.id, label: t.name }))}
+          items={transportsFor(drivers, language).map((t) => ({ value: t.id, label: t.name }))}
           onChange={(id) => {
             const next = findTransport(drivers, id);
             if (next) onChange(withTransport(form, next));
           }}
         />
+        {transport?.note && <p className="text-xs text-muted-foreground">{transport.note}</p>}
         {!transport && form.transportKind && (
           <p className="text-xs text-destructive">
             이 버전이 모르는 연결입니다 ({form.transportKind}). 앱을 업데이트하거나 다시 골라 주세요.

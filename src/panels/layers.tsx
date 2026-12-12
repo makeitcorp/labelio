@@ -80,7 +80,7 @@ export function Layers() {
   if (layers.length === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        아직 요소가 없습니다. 왼쪽 도구에서 글자나 QR을 추가하세요.
+        아직 요소가 없습니다. 도구에서 글자나 QR을 추가하세요.
       </p>
     );
   }
@@ -96,7 +96,7 @@ export function Layers() {
             key={el.id}
             className={cn(
               // 테두리 자리를 늘 잡아 둬야 끄는 동안 목록이 흔들리지 않는다
-              "group/layer flex h-8 touch-none items-center gap-1.5 border-y-2 border-transparent rounded-sm px-1.5",
+              "group/layer flex h-8 touch-none items-center pointer-coarse:h-12 pointer-coarse:touch-pan-y gap-1.5 border-y-2 border-transparent rounded-sm px-1.5",
               selected ? "bg-accent text-accent-foreground" : "hover:bg-muted/50",
               drag?.id === el.id && "opacity-50",
               drag?.gap === row && "border-t-primary",
@@ -109,6 +109,8 @@ export function Layers() {
             }}
             onPointerMove={(e) => {
               const p = press.current;
+              // 손가락으로 끄는 것은 목록 넘기기다. 순서는 앞으로·뒤로 버튼으로 바꾼다
+              if (e.pointerType === "touch") return;
               if (!p || (!drag && Math.abs(e.clientY - p.y) < DRAG_THRESHOLD)) return;
               setDrag({ id: p.id, gap: gapAt(e.clientY) });
             }}
@@ -153,7 +155,12 @@ export function Layers() {
               </button>
             )}
             <div className="flex shrink-0">
-              <div className="hidden group-focus-within/layer:flex group-hover/layer:flex">
+              <div
+                className={cn(
+                  "hidden group-focus-within/layer:flex group-hover/layer:flex",
+                  selected && "pointer-coarse:flex",
+                )}
+              >
                 <IconButton
                   size="icon-xs"
                   icon={ChevronUp}

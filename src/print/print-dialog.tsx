@@ -47,8 +47,8 @@ interface Props {
   printer: PrinterProfile;
   /** 상태를 물을 수 있는 프린터인지 */
   hasStatus: boolean;
-  /** 프린터가 아니라 파일에 쓰는 연결인지 */
-  toFile: boolean;
+  /** 프린터가 아니라 정해 둔 파일에 쓰는지, 새로 내려받는지 */
+  toFile: "path" | "download" | null;
   statusState: StatusState;
   onRefreshStatus: () => void;
 }
@@ -69,9 +69,11 @@ export function PrintDialog({ open, onOpenChange, ...props }: Props) {
         <DialogHeader>
           <DialogTitle>{props.toFile ? "파일로 저장" : "인쇄"}</DialogTitle>
           <DialogDescription>
-            {props.toFile
-              ? `${props.printer.name}에 정해 둔 파일에 인쇄 명령을 씁니다. 파일에 있던 내용은 지워집니다.`
-              : `${props.printer.name}(으)로 보냅니다.`}
+            {props.toFile === "download"
+              ? "인쇄 명령을 파일로 내려받습니다. 프린터로는 보내지 않습니다."
+              : props.toFile
+                ? `${props.printer.name}에 정해 둔 파일에 인쇄 명령을 씁니다. 파일에 있던 내용은 지워집니다.`
+                : `${props.printer.name}(으)로 보냅니다.`}
           </DialogDescription>
         </DialogHeader>
         <PrintBody

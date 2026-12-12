@@ -131,7 +131,6 @@ pub fn read(
     let table = shape(records(text, delimiter), header_row, MAX_ROWS)?;
 
     Ok(TableRead {
-        path: String::new(),
         file_name: String::new(),
         kind: TableKind::Csv,
         sheets: Vec::new(),

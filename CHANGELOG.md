@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - Closing the window with unsaved changes now asks whether to save first
-- The screens now reach files, printers, fonts and updates through one platform interface. Only the desktop app is complete; the web version is a skeleton and is not released
+- The screens now reach files, printers, fonts and updates through one platform interface. The web version (preview, command files, tables, Bluetooth LE, serial, USB, Niimbot, offline use) is not released and its printer connections are not tested on real printers
 - Printer languages and connections are now separate parts that can be combined. The app builds the printer form from what each part supports
 - TSPL printers (not tested on a real printer yet)
 - A connection that writes printer commands to a file

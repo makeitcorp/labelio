@@ -1,0 +1,65 @@
+/* 손가락으로 쓰는 기기에서만 누를 자리를 44px로 키운다. 마우스를 쓰는 화면의 밀도는 그대로다.
+   @layer 밖에 두어야 컴포넌트에 붙은 높이 클래스를 이긴다 */
+@media (pointer: coarse) {
+  /* 툴팁이나 메뉴로 감싼 버튼은 data-slot이 바뀌므로 Button이 늘 갖는 클래스로 고른다 */
+  .group\/button,
+  [data-slot="input"],
+  [data-slot="select-trigger"],
+  [data-slot="select-item"],
+  [data-slot="toggle-group-item"],
+  [data-slot="toggle"],
+  [data-slot="tabs-trigger"],
+  [data-slot="dropdown-menu-item"],
+  [data-slot="popover-content"] button {
+    min-height: 2.75rem;
+  }
+
+  .group\/button,
+  [data-slot="toggle-group-item"],
+  [data-slot="toggle"] {
+    min-width: 2.75rem;
+  }
+
+  [data-slot="tabs-list"] {
+    height: auto;
+  }
+
+  /* 16px보다 작은 입력칸에 들어가면 iOS가 화면을 확대한다 */
+  input,
+  textarea {
+    font-size: 1rem;
+  }
+
+  /* 모양은 그대로 두고 누를 수 있는 자리만 넓힌다 */
+  [data-slot="checkbox"],
+  [data-slot="switch"],
+  [data-slot="slider-thumb"] {
+    position: relative;
+  }
+
+  [data-slot="checkbox"]::after,
+  [data-slot="switch"]::after,
+  [data-slot="slider-thumb"]::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 2.75rem);
+    height: 2.75rem;
+    transform: translate(-50%, -50%);
+  }
+}
+
+/* 좁은 배치는 아래쪽에 도구가 있다. 알림이 그 위를 덮으면 사라질 때까지 누를 수 없다.
+   sonner가 뒤늦게 자기 스타일을 넣으므로 !important가 필요하다 */
+@media (width < 64rem) {
+  [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: 7.5rem !important;
+  }
+}
+
+@media (width < 48rem) {
+  [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: 11rem !important;
+  }
+}

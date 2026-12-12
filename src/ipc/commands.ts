@@ -59,6 +59,8 @@ export interface LanguageInfo {
   name: string;
   capabilities: Capabilities;
   options: FieldDef[];
+  /** 쓸 수 있는 연결(TransportInfo.id). 없으면 전부. 지금은 브라우저의 님봇만 쓴다 */
+  transports?: string[];
 }
 
 export interface TransportInfo {
@@ -67,6 +69,10 @@ export interface TransportInfo {
   /** false면 프린터의 응답을 읽지 못한다 */
   bidirectional: boolean;
   fields: FieldDef[];
+  /** 경로 칸 없이도 프린터가 아니라 파일로 나가는 연결 (브라우저의 내려받기) */
+  toFile?: boolean;
+  /** 연결을 고르면 아래에 보일 설명 */
+  note?: string | null;
 }
 
 export interface DriverList {

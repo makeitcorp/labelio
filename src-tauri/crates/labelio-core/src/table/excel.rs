@@ -51,7 +51,6 @@ pub fn read(
     )?;
 
     Ok(TableRead {
-        path: String::new(),
         file_name: String::new(),
         kind: TableKind::Excel,
         sheets,

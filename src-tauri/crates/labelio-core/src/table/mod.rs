@@ -3,16 +3,15 @@
 mod excel;
 mod text;
 
-use std::{collections::HashSet, fs::File, io::Read, path::Path};
+use std::{collections::HashSet, path::Path};
 
 use serde::{Deserialize, Serialize};
 
-use crate::picked::PickedPaths;
 use text::{Delimiter, TextEncoding};
 
 const TEXT_EXTENSIONS: [&str; 3] = ["csv", "tsv", "txt"];
 const EXCEL_EXTENSIONS: [&str; 4] = ["xlsx", "xls", "xlsm", "ods"];
-const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
+pub const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 const MAX_ROWS: usize = 5_000;
 /// 행마다 열 수만큼 칸을 채우므로, 칸이 이상하게 많은 파일이 메모리를 다 쓰지 않게 막는다
 const MAX_COLUMNS: usize = 500;
@@ -42,8 +41,7 @@ enum TableKind {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TableRead {
-    path: String,
-    file_name: String,
+    pub file_name: String,
     kind: TableKind,
     sheets: Vec<String>,
     sheet: Option<String>,
@@ -59,60 +57,41 @@ pub struct TableRead {
 }
 
 pub fn read(
-    picked: &PickedPaths,
-    path: &str,
+    bytes: &[u8],
+    file_name: &str,
     options: &TableReadOptions,
 ) -> Result<TableRead, String> {
-    let file = Path::new(path);
-    if !picked.contains(file) {
-        return Err("파일 열기로 고른 파일만 읽을 수 있습니다. 파일을 다시 골라 주세요.".into());
+    let extension = check_extension(file_name)?;
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(format!(
+            "파일이 너무 큽니다. {}MB까지 읽을 수 있습니다.",
+            MAX_FILE_BYTES / 1024 / 1024
+        ));
     }
-    let extension = file
+    let mut table = if EXCEL_EXTENSIONS.contains(&extension.as_str()) {
+        excel::read(bytes, &extension, options)?
+    } else {
+        text::read(bytes, &extension, options)?
+    };
+    table.file_name = file_name.to_owned();
+    Ok(table)
+}
+
+/// 소문자로 바꾼 확장자. 앱은 파일을 읽기 전에도 부른다
+pub fn check_extension(file_name: &str) -> Result<String, String> {
+    let extension = Path::new(file_name)
         .extension()
         .and_then(|e| e.to_str())
         .unwrap_or_default()
         .to_lowercase();
-    let is_excel = EXCEL_EXTENSIONS.contains(&extension.as_str());
-    if !is_excel && !TEXT_EXTENSIONS.contains(&extension.as_str()) {
-        return Err(format!(
+    if extensions().contains(&extension.as_str()) {
+        Ok(extension)
+    } else {
+        Err(format!(
             "읽을 수 없는 파일 형식입니다. {} 파일을 골라 주세요.",
             extensions().join(", ")
-        ));
+        ))
     }
-
-    let bytes = read_file(file, MAX_FILE_BYTES)?;
-    let mut table = if is_excel {
-        excel::read(&bytes, &extension, options)?
-    } else {
-        text::read(&bytes, &extension, options)?
-    };
-    table.path = path.to_owned();
-    table.file_name = file
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    Ok(table)
-}
-
-fn read_file(path: &Path, limit: u64) -> Result<Vec<u8>, String> {
-    let fail = |e: std::io::Error| {
-        format!("파일을 읽지 못했습니다. 다른 프로그램에서 열려 있으면 닫고 다시 해 주세요. ({e})")
-    };
-    let mut bytes = Vec::new();
-    // 읽는 동안 파일이 커질 수 있어 크기 정보 대신 실제로 읽은 양을 본다
-    File::open(path)
-        .map_err(fail)?
-        .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .map_err(fail)?;
-    if bytes.len() as u64 > limit {
-        return Err(format!(
-            "파일이 너무 큽니다. {}MB까지 읽을 수 있습니다.",
-            limit / 1024 / 1024
-        ));
-    }
-    Ok(bytes)
 }
 
 /// 열 이름과 행을 정리한 결과
@@ -222,14 +201,6 @@ mod tests {
             .collect()
     }
 
-    fn pick(dir: &tempfile::TempDir, name: &str, content: &[u8]) -> (PickedPaths, String) {
-        let path = dir.path().join(name);
-        std::fs::write(&path, content).unwrap();
-        let picked = PickedPaths::default();
-        picked.allow(path.clone());
-        (picked, path.to_str().unwrap().to_owned())
-    }
-
     #[test]
     fn names_blank_and_duplicate_columns() {
         let names = |header: &[&str], width| {
@@ -281,48 +252,16 @@ mod tests {
     }
 
     #[test]
-    fn reads_only_picked_paths() {
-        let dir = tempfile::tempdir().unwrap();
-        let (picked, path) = pick(&dir, "표.csv", "이름\n가\n".as_bytes());
-        let options = TableReadOptions::default();
-
-        let table = read(&picked, &path, &options).unwrap();
-        assert_eq!((table.file_name.as_str(), &table.path), ("표.csv", &path));
-
-        let other = dir.path().join("다른.csv");
-        std::fs::write(&other, "비밀\n1\n").unwrap();
-        let error = read(&picked, other.to_str().unwrap(), &options).unwrap_err();
-        assert!(error.contains("고른 파일만"), "{error}");
-        let sneaky = format!("{}/../다른.csv", dir.path().display());
-        assert!(read(&picked, &sneaky, &options).is_err());
-    }
-
-    #[test]
-    fn rejects_unknown_types_and_large_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let (picked, path) = pick(&dir, "a.pdf", b"x");
-        let error = read(&picked, &path, &TableReadOptions::default()).unwrap_err();
-        assert!(error.contains("파일 형식"), "{error}");
-
-        let path = Path::new(&path);
-        assert!(read_file(path, 1).is_ok());
-        assert!(read_file(path, 0).unwrap_err().contains("너무 큽니다"));
-        assert!(read_file(&dir.path().join("없음.csv"), 1).is_err());
-    }
-
-    #[test]
     fn matches_frontend_contract() {
-        let dir = tempfile::tempdir().unwrap();
-        let (picked, path) = pick(&dir, "a.CSV", b"a;b\n1;2\n");
         let options: TableReadOptions = serde_json::from_value(serde_json::json!({
             "encoding": "euc-kr", "delimiter": ";", "headerRow": true, "skipRows": 0
         }))
         .unwrap();
-        let json = serde_json::to_value(read(&picked, &path, &options).unwrap()).unwrap();
+        let json = serde_json::to_value(read(b"a;b\n1;2\n", "a.CSV", &options).unwrap()).unwrap();
         assert_eq!(
             json,
             serde_json::json!({
-                "path": path, "fileName": "a.CSV", "kind": "csv", "sheets": [], "sheet": null,
+                "fileName": "a.CSV", "kind": "csv", "sheets": [], "sheet": null,
                 "encoding": "euc-kr", "delimiter": ";", "headerRow": true, "skipRows": 0,
                 "columns": ["a", "b"], "rows": [["1", "2"]], "totalRows": 1,
                 "truncated": false, "warnings": []
@@ -336,5 +275,14 @@ mod tests {
             let delimiter: Delimiter = serde_json::from_value(name.into()).unwrap();
             assert_eq!(serde_json::to_value(delimiter).unwrap(), name);
         }
+    }
+
+    #[test]
+    fn rejects_unknown_types_and_large_files() {
+        let options = TableReadOptions::default();
+        let error = read(b"x", "a.pdf", &options).unwrap_err();
+        assert!(error.contains("파일 형식"), "{error}");
+        let error = read(&vec![b'x'; MAX_FILE_BYTES + 1], "a.csv", &options).unwrap_err();
+        assert!(error.contains("너무 큽니다"), "{error}");
     }
 }

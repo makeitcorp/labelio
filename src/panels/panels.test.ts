@@ -4,7 +4,7 @@ import type { LabelElement, RectElement, TextElement } from "@/model/types";
 import { alignElements, distributeElements, type BoundsOf } from "./arrange";
 import { changeDpi, resizeLabel, setPrintRotation, swapLabel } from "./label-size";
 import { insertAt, variableForColumn } from "./insert-var";
-import { dropIndex } from "./layer-order";
+import { dropIndex, stepOrder } from "./layer-order";
 import { fitInside } from "./load-image";
 import { parseNumber } from "./number";
 import { turnOnFit } from "./text-fit";
@@ -192,5 +192,30 @@ describe("자동 줄임 켜기", () => {
 
   it("최소 크기는 글자 크기를 넘지 않는다", () => {
     expect(turnOnFit({ ...text, fontSize: 8 }, { width: 50, height: 10 }, label).fit.minFontSize).toBe(8);
+  });
+});
+
+describe("stepOrder", () => {
+  const items = ["a", "b", "c", "d"].map((id) => ({ id }));
+  const order = (ids: string[], direction: "forward" | "backward") =>
+    stepOrder(items, ids, direction)
+      .map((el) => el.id)
+      .join("");
+
+  it("한 칸씩 옮긴다", () => {
+    expect(order(["b"], "forward")).toBe("acbd");
+    expect(order(["b"], "backward")).toBe("bacd");
+  });
+
+  it("여러 개면 서로의 순서를 지킨다", () => {
+    expect(order(["a", "b"], "forward")).toBe("cabd");
+    expect(order(["b", "d"], "backward")).toBe("badc");
+    expect(order(["b", "d"], "forward")).toBe("acbd");
+  });
+
+  it("더 갈 곳이 없으면 받은 배열을 그대로 돌려준다", () => {
+    expect(stepOrder(items, ["c", "d"], "forward")).toBe(items);
+    expect(stepOrder(items, ["a"], "backward")).toBe(items);
+    expect(stepOrder(items, [], "forward")).toBe(items);
   });
 });

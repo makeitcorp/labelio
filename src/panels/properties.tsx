@@ -154,7 +154,7 @@ function ElementProperties({ el }: { el: LabelElement }) {
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-xs text-muted-foreground pointer-coarse:hidden">
             R 키로 시계 방향, Shift+R로 반대 방향 90도씩 돌립니다.
           </p>
         </Field>

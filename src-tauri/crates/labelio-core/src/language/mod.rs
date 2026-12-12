@@ -8,7 +8,7 @@ use std::io;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    fields::{FieldDef, Values},
+    fields::{FieldDef, Values, normalize},
     printer::{PrintJob, PrinterStatus},
     transport::{Connection, is_timeout},
 };
@@ -18,7 +18,8 @@ pub fn builtin() -> Vec<Box<dyn Language>> {
     vec![Box::new(zpl::Zpl), Box::new(tspl::Tspl)]
 }
 
-/// 패킷을 주고받는 프린터도 담을 수 있게 연결을 받아 직접 몬다
+/// 패킷을 주고받는 프린터도 담을 수 있게 연결을 받아 직접 몬다.
+/// 웹에서는 `status`가 처음부터 여러 번 다시 불리므로(`status.rs`) 주고받은 것만 보고 움직여야 한다
 pub trait Language: Send + Sync {
     /// 프로필에 저장되므로 한번 정하면 바꾸지 않는다
     fn id(&self) -> &'static str;
@@ -109,6 +110,32 @@ pub struct PrintSettings {
     pub media: MediaOptions,
     /// `Language::options`의 값
     pub options: Values,
+}
+
+/// 용지와 추가 설정을 검사하고 정리한다. 예전에 저장한 프린터도 쓰게 해상도는 따로 검사한다
+pub fn check_settings(
+    language: &dyn Language,
+    dpi: u32,
+    media: Option<MediaOptions>,
+    options: Option<Values>,
+) -> Result<PrintSettings, String> {
+    let media = media.unwrap_or_default();
+    language.capabilities().check_media(&media)?;
+    Ok(PrintSettings {
+        dpi,
+        media,
+        options: normalize(&language.options(), options.unwrap_or_default())?,
+    })
+}
+
+impl PrintSettings {
+    /// 저장할 모양. 정한 것이 없으면 없음
+    pub fn into_saved(self) -> (Option<MediaOptions>, Option<Values>) {
+        (
+            Some(self.media).filter(|m| *m != MediaOptions::default()),
+            Some(self.options).filter(|o| !o.is_empty()),
+        )
+    }
 }
 
 impl Capabilities {

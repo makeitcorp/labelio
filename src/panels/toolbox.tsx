@@ -1,6 +1,7 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { elementBounds } from "@/editor";
+import { useLayout } from "@/hooks/use-media-query";
 import { errorMessage } from "@/lib/error-message";
 import { newElement } from "@/model/defaults";
 import type { ElementType, LabelElement } from "@/model/types";
@@ -26,6 +27,7 @@ function addCentered(el: LabelElement) {
 }
 
 export function Toolbox() {
+  const phone = useLayout() === "phone";
   const fileInput = React.useRef<HTMLInputElement>(null);
 
   const addImage = async (file: File) => {
@@ -41,14 +43,14 @@ export function Toolbox() {
   return (
     <nav
       aria-label="요소 추가"
-      className="flex w-12 shrink-0 flex-col items-center gap-1 border-r bg-background py-2"
+      className="flex shrink-0 items-center gap-1 bg-background max-md:min-w-0 max-md:flex-1 max-md:justify-around md:w-12 md:flex-col md:border-r md:py-2"
     >
       {TYPES.map((type) => (
         <IconButton
           key={type}
           icon={ELEMENT_INFO[type].icon}
           label={`${ELEMENT_INFO[type].label} 추가`}
-          side="right"
+          side={phone ? "top" : "right"}
           size="icon-lg"
           onClick={() =>
             type === "image" ? fileInput.current?.click() : addCentered(newElement(type, 0, 0))

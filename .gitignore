@@ -25,3 +25,7 @@ dist-ssr
 
 # 개인 메모
 CLAUDE.local.md
+
+# npm run build:wasm 결과. 빌드하지 않아도 타입 검사가 되게 타입만 커밋한다
+src/platform/wasm/*
+!src/platform/wasm/labelio_wasm.d.ts

@@ -89,7 +89,7 @@ export function UpdateNotice() {
   return (
     <section
       aria-label="업데이트"
-      className="fixed bottom-3 left-15 z-40 flex w-72 flex-col gap-2 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md"
+      className="fixed bottom-3 left-15 z-40 max-md:bottom-20 max-md:left-3 flex w-72 flex-col gap-2 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md"
     >
       <div className="flex items-center gap-2">
         <CircleArrowUp className="size-4 shrink-0" />

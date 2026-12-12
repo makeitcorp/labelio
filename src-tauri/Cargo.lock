@@ -2110,12 +2110,8 @@ name = "labelio"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "calamine",
- "csv",
- "encoding_rs",
  "fontdb",
  "labelio-core",
- "rust_xlsxwriter",
  "serde",
  "serde_json",
  "tauri",
@@ -2134,9 +2130,24 @@ name = "labelio-core"
 version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
+ "calamine",
+ "csv",
+ "encoding_rs",
  "png",
+ "rust_xlsxwriter",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "labelio-wasm"
+version = "0.0.0"
+dependencies = [
+ "js-sys",
+ "labelio-core",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

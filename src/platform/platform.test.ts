@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { platform } from ".";
 import { memoryPlatform } from "./memory";
-import type { Platform } from "./types";
 import { webPlatform } from "./web";
 
 const sources = import.meta.glob<string>("/src/**/*.{ts,tsx}", {
@@ -39,20 +38,6 @@ describe("경계", () => {
   });
 });
 
-/** 못 한다고 밝힌 일은 조용히 넘어가지 않고 오류를 내야 한다 */
-const METHODS: [keyof Platform["capabilities"], (p: Platform) => Promise<unknown>][] = [
-  ["monoPreview", (p) => p.previewMono("", { threshold: 128, dither: false })],
-  ["commandFiles", (p) => p.exportCommands({ printerId: "p" }, [], { threshold: 128, dither: false })],
-  ["printers", (p) => p.listDrivers()],
-  ["printers", (p) => p.listPrinters()],
-  ["printers", (p) => p.printerStatus("p")],
-  ["printers", (p) => p.printLabels("p", [], { threshold: 128, dither: false })],
-  ["printers", (p) => p.pickOutputFile()],
-  ["tableFiles", (p) => p.pickTableFile()],
-  ["tableFiles", (p) => p.readTable("a.csv", {})],
-  ["updater", (p) => p.updates.check()],
-];
-
 describe("web", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -60,9 +45,10 @@ describe("web", () => {
     expect(platform).toBe(webPlatform);
   });
 
-  it.each(METHODS)("%s: 못 하는 일은 한국어 오류를 낸다", async (capability, call) => {
-    expect(webPlatform.capabilities[capability]).toBe(false);
-    await expect(call(webPlatform)).rejects.toThrow("브라우저에서는 아직");
+  it("못 한다고 밝힌 일은 조용히 넘어가지 않고 한국어 오류를 낸다", async () => {
+    expect(webPlatform.capabilities.updater).toBe(false);
+    await expect(webPlatform.updates.check()).rejects.toThrow("확인할 수 없습니다");
+    await expect(webPlatform.pickOutputFile()).rejects.toThrow("브라우저에서는");
   });
 
   it("글꼴 목록과 버전은 준다", async () => {

@@ -1,16 +1,20 @@
 //! 프린터 한 대 = 언어 x 연결 x 설정.
 
-use std::sync::Arc;
+use std::{
+    io::{self, ErrorKind},
+    sync::Arc,
+    time::Duration,
+};
 
 use serde::Serialize;
 
 use crate::{
     fields::normalize,
-    language::{Language, PrintSettings, send_message},
+    language::{Language, PrintSettings, check_settings, send_message},
     mono::MonoBitmap,
     profile::PrinterProfile,
     registry::Registry,
-    transport::Transport,
+    transport::{Connection, Transport},
 };
 
 /// 언어가 알 수 없는 칸은 없음
@@ -58,17 +62,11 @@ impl<'a> Printer<'a> {
         let language = registry.language(&profile.language)?;
         let kind = registry.transport(&profile.transport.kind)?;
         let values = normalize(&kind.fields(), profile.transport.values)?;
-        let media = profile.media.unwrap_or_default();
-        language.capabilities().check_media(&media)?;
         Ok(Self {
             language,
             transport: kind.create(&values)?,
             bidirectional: kind.bidirectional(),
-            settings: PrintSettings {
-                dpi: profile.dpi,
-                media,
-                options: normalize(&language.options(), profile.options.unwrap_or_default())?,
-            },
+            settings: check_settings(language, profile.dpi, profile.media, profile.options)?,
         })
     }
 
@@ -107,12 +105,43 @@ pub fn export(
     language
         .encode(&expand(language, jobs), settings)
         .zip(language.capabilities().export_extension)
-        .ok_or_else(|| {
-            format!(
-                "{} 프린터의 명령은 파일로 저장할 수 없습니다.",
-                language.name()
-            )
-        })
+        .ok_or_else(|| no_file(language))
+}
+
+/// `export`와 같은 바이트를 보내는 단위(장)로 나눈 것. 연결을 직접 다루는 웹에서 쓴다
+pub fn chunks(
+    language: &dyn Language,
+    jobs: &[PrintJob],
+    settings: &PrintSettings,
+) -> Result<(Vec<Vec<u8>>, &'static str), String> {
+    let extension = (language.capabilities().export_extension).ok_or_else(|| no_file(language))?;
+    let mut recorder = Recorder(Vec::new());
+    language.print(&mut recorder, &expand(language, jobs), settings)?;
+    Ok((recorder.0, extension))
+}
+
+fn no_file(language: &dyn Language) -> String {
+    format!(
+        "{} 프린터의 명령은 파일로 저장할 수 없습니다.",
+        language.name()
+    )
+}
+
+struct Recorder(Vec<Vec<u8>>);
+
+impl Connection for Recorder {
+    fn write_all(&mut self, data: &[u8]) -> io::Result<()> {
+        self.0.push(data.to_vec());
+        Ok(())
+    }
+
+    fn read(&mut self, _: &mut [u8], _: &mut Duration) -> io::Result<usize> {
+        Err(ErrorKind::Unsupported.into())
+    }
+
+    fn close(self: Box<Self>) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// 장수 명령이 없는 언어에는 같은 장을 그만큼 늘어놓는다
@@ -138,7 +167,7 @@ pub mod tests {
     use super::*;
     use crate::{
         language::{self, Capabilities, MediaOptions},
-        transport::{Connection, memory::Memory, read_until},
+        transport::{memory::Memory, read_until},
     };
 
     pub fn job(width: u32, height: u32, data: &[u8], copies: u32) -> PrintJob {
@@ -259,5 +288,34 @@ pub mod tests {
         assert_eq!(status.paper_out, None);
         let error = printer.print(&[job(8, 1, b"a", 1)]).unwrap_err();
         assert!(error.contains("1장 중 1번째 장부터"), "{error}");
+    }
+
+    #[test]
+    fn status_matches_frontend_contract() {
+        let json = serde_json::to_value(PrinterStatus::default()).unwrap();
+        assert_eq!(
+            json,
+            json!({
+                "online": false, "ready": false, "paused": null, "paperOut": null,
+                "ribbonOut": null, "headOpen": null, "labelWidthDots": null,
+                "labelLengthDots": null, "message": ""
+            })
+        );
+    }
+
+    #[test]
+    fn chunks_join_into_the_exported_file() {
+        let settings = PrintSettings {
+            dpi: 203,
+            ..Default::default()
+        };
+        let jobs = [job(8, 1, b"a", 2), job(8, 1, b"b", 1)];
+        for language in language::builtin() {
+            let (chunks, extension) = chunks(&*language, &jobs, &settings).unwrap();
+            assert_eq!(chunks.len(), jobs.len(), "{}", language.id());
+            let file = (chunks.concat(), extension);
+            assert_eq!(file, export(&*language, &jobs, &settings).unwrap());
+        }
+        assert!(chunks(&Chatty, &jobs, &settings).is_err());
     }
 }

@@ -32,7 +32,7 @@ You do not need to change `commands.rs` or any screen. The screens draw their fo
 | `capabilities` | What the printer can do. See below. |
 | `options` | Extra settings only this language has. Optional. |
 | `print` | Drives the connection itself. If the printer never answers while printing, call `send_each`. If it talks in packets, write and `read_until` as needed. Use `send_message` for errors so the user knows which page failed. |
-| `status` | Called only when `capabilities().status` is true. Use `None` for anything the printer cannot tell you. Do not guess. |
+| `status` | Called only when `capabilities().status` is true. Use `None` for anything the printer cannot tell you. Do not guess. The web app cannot wait inside this call, so it calls it again from the start each time more data arrives. Base every step only on what you read from the connection. |
 | `encode` | The same bytes as `print`, for saving to a file. Leave it out if the printer needs a conversation. |
 
 ### The bitmap

@@ -40,7 +40,23 @@ export const usesOwnKeys = (target: EventTarget | null) =>
 const TYPING = "input, textarea, select, [contenteditable=true], [role=combobox]";
 const OPEN_OVERLAY = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]";
 
-/** R은 시계 방향 90도, Shift+R은 반대. 여러 개면 각자 제자리에서 돈다 */
+/** 선택한 요소를 각자 제자리에서 돌린다. 돌릴 것이 없으면 false */
+export function rotateSelected(delta: 90 | -90): boolean {
+  const { doc, selectedIds, previewVars, commit } = useDocStore.getState();
+  const turns = (el: LabelElement) => selectedIds.includes(el.id) && !el.locked && !el.hidden;
+  if (!doc.elements.some(turns)) return false;
+  // 화면에 보이는 크기를 기준으로 돌려야 변수 미리보기 중에도 가운데가 안 움직인다
+  const shown = previewVars ? applyVars(doc, previewVars).elements : doc.elements;
+  commit({
+    ...doc,
+    elements: doc.elements.map((el, i) =>
+      turns(el) ? { ...el, ...rotateElement(shown[i], addRotation(el.rotation, delta)) } : el,
+    ),
+  });
+  return true;
+}
+
+/** R은 시계 방향 90도, Shift+R은 반대 */
 export function useRotateKey() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -48,21 +64,7 @@ export function useRotateKey() {
       if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       if (e.target instanceof Element && e.target.closest(TYPING)) return;
       if (document.querySelector(OPEN_OVERLAY)) return;
-      const { doc, selectedIds, previewVars, commit } = useDocStore.getState();
-      const turns = (el: LabelElement) =>
-        selectedIds.includes(el.id) && !el.locked && !el.hidden;
-      if (!doc.elements.some(turns)) return;
-      e.preventDefault();
-      // 화면에 보이는 크기를 기준으로 돌려야 변수 미리보기 중에도 가운데가 안 움직인다
-      const shown = previewVars ? applyVars(doc, previewVars).elements : doc.elements;
-      commit({
-        ...doc,
-        elements: doc.elements.map((el, i) =>
-          turns(el)
-            ? { ...el, ...rotateElement(shown[i], addRotation(el.rotation, e.shiftKey ? -90 : 90)) }
-            : el,
-        ),
-      });
+      if (rotateSelected(e.shiftKey ? -90 : 90)) e.preventDefault();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);

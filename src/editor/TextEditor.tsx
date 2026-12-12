@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { TextElement } from "../model/types";
 import { fontFamilyCss } from "./assets";
 import { INK, PAPER } from "./ElementNode";
 import { groupOrigin, localSize, textConfig } from "./geometry";
+import { liftToShow } from "./touch";
 import { toScreen, type View } from "./view";
 
 interface Props {
@@ -10,10 +11,14 @@ interface Props {
   view: View;
   /** 입력을 끝낼 때 한 번 부른다 */
   onFinish: (text: string) => void;
+  /** 지금 캔버스를 올려 둔 거리 (px) */
+  lift: number;
+  /** 화면 키보드에 가려지지 않게 올릴 거리를 알린다. 마우스로 쓸 때는 주지 않는다 */
+  onLift?: (px: number) => void;
 }
 
 /** 캔버스 글자 위에 같은 모양으로 겹치는 입력칸. 요소마다 key를 달아 새로 만든다 */
-export function TextEditor({ element, view, onFinish }: Props) {
+export function TextEditor({ element, view, onFinish, lift, onLift }: Props) {
   const [text, setText] = useState(element.text);
   const ref = useRef<HTMLTextAreaElement>(null);
   const finished = useRef(false);
@@ -21,6 +26,40 @@ export function TextEditor({ element, view, onFinish }: Props) {
   useEffect(() => {
     ref.current?.focus();
     ref.current?.select();
+  }, []);
+
+  const settle = useRef(() => {});
+  // 글자·배율·창 크기 중 무엇이 바뀌어도 자리가 달라지므로 그릴 때마다 다시 잰다
+  useLayoutEffect(() => {
+    settle.current = () => {
+      const host = ref.current?.offsetParent;
+      if (!ref.current || !host || !onLift) return;
+      const box = ref.current.getBoundingClientRect();
+      const area = host.getBoundingClientRect();
+      // 키보드는 창 크기가 아니라 visualViewport만 줄이는 브라우저가 많다
+      const vv = window.visualViewport;
+      const top = vv?.offsetTop ?? 0;
+      onLift(
+        liftToShow(
+          { top: box.top + lift, bottom: box.bottom + lift },
+          {
+            top: Math.max(area.top + lift, top),
+            bottom: Math.min(area.bottom + lift, top + (vv?.height ?? window.innerHeight)),
+          },
+        ),
+      );
+    };
+    settle.current();
+  });
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const onChange = () => settle.current();
+    vv?.addEventListener("resize", onChange);
+    vv?.addEventListener("scroll", onChange);
+    return () => {
+      vv?.removeEventListener("resize", onChange);
+      vv?.removeEventListener("scroll", onChange);
+    };
   }, []);
 
   const finish = () => {

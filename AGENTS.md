@@ -12,7 +12,7 @@
 |---|---|
 | `src/model/` | 양식 타입, 기본값·프리셋, 단위 변환(도트·mm), 변수 채우기 |
 | `src/store/doc-store.ts` | 문서·선택·실행 취소 (zustand) |
-| `src/platform/` | 화면이 바깥에 기대는 일(파일, 프린터, 글꼴, 업데이트)의 인터페이스 `Platform`과 구현: `tauri`(완전), `web`(뼈대), `memory`(테스트용). 추가 방법은 `docs/platforms.ko.md` |
+| `src/platform/` | 화면이 바깥에 기대는 일(파일, 프린터, 글꼴, 업데이트)의 인터페이스 `Platform`과 구현: `tauri`(완전), `web/`(브라우저, 프린터는 실물 시험 전), `memory`(테스트용). 추가 방법은 `docs/platforms.ko.md` |
 | `src/ipc/commands.ts` | 화면 ↔ Rust 값의 모양(타입만). 부르는 쪽은 `src/platform/tauri.ts`. 바꾸면 `src-tauri/src/commands.rs`도 같이 |
 | `src/editor/` | 편집 캔버스, `renderDocToPng`(인쇄용 그림), `elementBounds` |
 | `src/panels/` | 위 막대, 도구, 속성·레이어 |

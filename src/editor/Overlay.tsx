@@ -17,17 +17,29 @@ const HANDLE_SIZE = 8;
 export const HANDLE_OUTSET = 5;
 
 const ROTATE_DISTANCE = 22;
+/** 손가락으로 쓸 때는 위쪽 크기 손잡이와 잡는 자리가 겹치지 않게 더 띄운다 */
+const TOUCH_ROTATE_DISTANCE = 48;
 
-/** 회전 손잡이 자리 (화면 px). 위쪽에 자리가 없으면 아래로 보낸다 */
-export function rotateHandle(el: LabelElement, view: View): { anchor: Point; knob: Point } {
+/** 회전 손잡이 자리 (화면 px). 위쪽에 자리가 없으면 아래로, 아래도 없으면 상자 안으로 보낸다 */
+export function rotateHandle(
+  el: LabelElement,
+  view: View,
+  areaHeight: number,
+  touch: boolean,
+): { anchor: Point; knob: Point } {
+  const distance = touch ? TOUCH_ROTATE_DISTANCE : ROTATE_DISTANCE;
   const b = boxToScreen(view, elementBounds(el));
   const x = b.x + b.width / 2;
   const top = b.y - HANDLE_OUTSET;
-  if (top - ROTATE_DISTANCE >= HANDLE_SIZE) {
-    return { anchor: { x, y: top }, knob: { x, y: top - ROTATE_DISTANCE } };
+  if (top - distance >= HANDLE_SIZE) {
+    return { anchor: { x, y: top }, knob: { x, y: top - distance } };
   }
   const bottom = b.y + b.height + HANDLE_OUTSET;
-  return { anchor: { x, y: bottom }, knob: { x, y: bottom + ROTATE_DISTANCE } };
+  if (bottom + distance <= areaHeight - HANDLE_SIZE) {
+    return { anchor: { x, y: bottom }, knob: { x, y: bottom + distance } };
+  }
+  const inside = Math.max(top, 0);
+  return { anchor: { x, y: inside }, knob: { x, y: inside + distance } };
 }
 
 interface OverlayProps {
@@ -38,9 +50,16 @@ interface OverlayProps {
 export function SelectionOverlay({
   selected,
   showHandles,
+  areaHeight,
+  touch,
   view,
   colors,
-}: OverlayProps & { selected: LabelElement[]; showHandles: boolean }) {
+}: OverlayProps & {
+  selected: LabelElement[];
+  showHandles: boolean;
+  areaHeight: number;
+  touch: boolean;
+}) {
   useAssetsVersion();
   const only = selected.length === 1 ? selected[0] : null;
   const union = selected.length > 1 ? unionBox(selected.map(elementBounds)) : null;
@@ -77,14 +96,21 @@ export function SelectionOverlay({
           );
         })}
       {only && showHandles && !only.locked && (
-        <RotateHandle el={only} view={view} colors={colors} />
+        <RotateHandle {...rotateHandle(only, view, areaHeight, touch)} colors={colors} />
       )}
     </>
   );
 }
 
-function RotateHandle({ el, view, colors }: OverlayProps & { el: LabelElement }) {
-  const { anchor, knob } = rotateHandle(el, view);
+function RotateHandle({
+  anchor,
+  knob,
+  colors,
+}: {
+  anchor: Point;
+  knob: Point;
+  colors: CanvasColors;
+}) {
   return (
     <>
       <Line

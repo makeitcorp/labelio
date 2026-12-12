@@ -44,6 +44,13 @@ jobs:
 
       - run: npm ci
 
+      # 결과가 운영체제와 상관없어 한 곳에서만 본다. 뒤의 npm test가 데스크톱과 같은 결과인지도 본다
+      - name: 웹용 WASM 빌드
+        if: runner.os == 'Linux'
+        run: |
+          npm run build:wasm -- --install
+          git diff --exit-code -- src/platform/wasm
+
       - name: Test (frontend)
         run: npm test
 
@@ -62,8 +69,7 @@ jobs:
         working-directory: src-tauri
         run: cargo test
 
-      # 결과가 운영체제와 상관없어 한 곳에서만 본다
-      - name: core가 웹에서도 컴파일되는지
+      - name: clippy (웹)
         if: runner.os == 'Linux'
         working-directory: src-tauri
-        run: cargo check -p labelio-core --target wasm32-unknown-unknown
+        run: cargo clippy -p labelio-wasm --target wasm32-unknown-unknown -- -D warnings

@@ -9,7 +9,8 @@ import { darkRuns, qrMatrix } from "./qr";
 import { handlesFor, resizeElement } from "./resize";
 import { addRotation, printTransform, rotateElement } from "./rotate";
 import { activeGuides, snapLines, snapMove } from "./snap";
-import { clampView, fitView, toLabel, toScreen, zoomAt } from "./view";
+import { isDoubleTap, liftToShow, touchHandle } from "./touch";
+import { clampView, fitView, pinchView, toLabel, toScreen, zoomAt } from "./view";
 
 const rect = (patch: Partial<RectElement> = {}) =>
   ({ ...newElement("rect", 10, 20), width: 100, height: 40, ...patch }) as RectElement;
@@ -416,5 +417,71 @@ describe("회전", () => {
     expect(move(270, 0, 0)).toEqual([0, 480]);
     expect(move(90, 480, 320)).toEqual([0, 480]);
     expect(move(270, 480, 320)).toEqual([320, 0]);
+  });
+});
+
+describe("터치", () => {
+  const view = { scale: 2, x: 30, y: 10 };
+  const at = (el: Parameters<typeof touchHandle>[0], x: number, y: number) =>
+    touchHandle(el, { scale: 1, x: 0, y: 0 }, { x, y }, 5)?.id;
+
+  it("두 손가락 사이에 있던 자리가 움직인 뒤에도 그 사이에 있다", () => {
+    const next = pinchView(
+      view,
+      [{ x: 100, y: 100 }, { x: 200, y: 100 }],
+      [{ x: 80, y: 160 }, { x: 280, y: 160 }],
+    );
+    expect(next.scale).toBe(4);
+    expect(toLabel(next, { x: 180, y: 160 })).toEqual(toLabel(view, { x: 150, y: 100 }));
+  });
+
+  it("손가락 간격이 그대로면 배율은 안 바뀌고, 두 손가락이 겹쳐도 값이 깨지지 않는다", () => {
+    const a = { x: 100, y: 100 };
+    const b = { x: 200, y: 100 };
+    const move = (p: typeof a) => ({ x: p.x + 7, y: p.y - 3 });
+    expect(pinchView(view, [a, b], [move(a), move(b)])).toEqual({ scale: 2, x: 37, y: 7 });
+    expect(Number.isFinite(pinchView(view, [a, a], [b, b]).x)).toBe(true);
+  });
+
+  it("큰 상자의 모서리는 44px 안에서 잡히고 가운데는 옮기기로 남는다", () => {
+    const el = rect({ x: 100, y: 100, width: 200, height: 200 });
+    expect(at(el, 83, 83)).toBe("nw");
+    expect(at(el, 73, 73)).toBe("nw");
+    expect(at(el, 117, 117)).toBe("nw");
+    expect(at(el, 72, 100)).toBeUndefined();
+    expect(at(el, 200, 320)).toBe("s");
+    expect(at(el, 200, 200)).toBeUndefined();
+  });
+
+  it("작은 상자는 속이 전부 옮기기고, 손잡이 자리는 바깥으로 44px이다", () => {
+    const el = rect({ x: 100, y: 100, width: 20, height: 20 });
+    for (const [x, y] of [[101, 101], [110, 110], [119, 119]]) expect(at(el, x, y)).toBeUndefined();
+    expect(at(el, 164, 164)).toBe("se");
+    expect(at(el, 165, 165)).toBeUndefined();
+  });
+
+  it("짧은 선도 가운데를 잡아 옮길 수 있고 끝은 바깥에서 잡힌다", () => {
+    const el = line({ x: 100, y: 100, dx: 30, dy: 0 });
+    expect(at(el, 115, 101)).toBeUndefined();
+    expect(at(el, 80, 101)).toBe("start");
+    expect(at(el, 150, 101)).toBe("end");
+    expect(at(el, 150, 130)).toBeUndefined();
+  });
+
+  it("입력칸이 키보드에 가려진 만큼만 올린다", () => {
+    const visible = { top: 0, bottom: 400 };
+    expect(liftToShow({ top: 100, bottom: 150 }, visible)).toBe(0);
+    expect(liftToShow({ top: 500, bottom: 540 }, visible)).toBe(152);
+    // 보이는 자리보다 크면 이어 쓰는 끝을 보여 준다
+    expect(liftToShow({ top: 0, bottom: 900 }, visible)).toBe(512);
+    expect(liftToShow({ top: -50, bottom: 0 }, visible)).toBe(-62);
+  });
+
+  it("빠르고 가까운 두 번만 두 번 누르기다", () => {
+    const first = { at: { x: 10, y: 10 }, time: 1000 };
+    expect(isDoubleTap(null, first)).toBe(false);
+    expect(isDoubleTap(first, { at: { x: 20, y: 15 }, time: 1250 })).toBe(true);
+    expect(isDoubleTap(first, { at: { x: 60, y: 10 }, time: 1250 })).toBe(false);
+    expect(isDoubleTap(first, { at: { x: 10, y: 10 }, time: 1500 })).toBe(false);
   });
 });
