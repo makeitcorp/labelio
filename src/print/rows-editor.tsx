@@ -74,8 +74,10 @@ export function RowsEditor({ vars, rows, onChange, activeIndex, onActivate, disa
                   <td className="px-2 text-right text-muted-foreground">{i + 1}</td>
                   {vars.map((name) => (
                     <td key={name} className="p-1">
-                      <Input
-                        className="h-7 bg-background"
+                      {/* 한 줄 입력칸은 값 안의 줄바꿈을 지워 버린다 */}
+                      <Textarea
+                        rows={(row[name] ?? "").split("\n").length}
+                        className="min-h-7 resize-none bg-background px-2 py-1"
                         aria-label={`${i + 1}번째 ${name}`}
                         value={row[name] ?? ""}
                         disabled={disabled}
@@ -133,7 +135,7 @@ export function RowsEditor({ vars, rows, onChange, activeIndex, onActivate, disa
 
 function PastePanel({ vars, onApply }: { vars: string[]; onApply: (rows: VarRow[]) => void }) {
   const [text, setText] = React.useState("");
-  const { rows, mismatched } = React.useMemo(() => parsePaste(text, vars), [text, vars]);
+  const { rows, mismatched, hasHeader } = React.useMemo(() => parsePaste(text, vars), [text, vars]);
   const tooMany = rows.length > MAX_ROWS;
 
   return (
@@ -148,6 +150,11 @@ function PastePanel({ vars, onApply }: { vars: string[]; onApply: (rows: VarRow[
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
+      {hasHeader && (
+        <p className="text-xs text-muted-foreground">
+          첫 줄은 머리글로 보고 뺐습니다. 값은 머리글의 열 순서대로 넣습니다.
+        </p>
+      )}
       {mismatched.length > 0 && (
         <p className="text-xs text-destructive">
           칸 수가 변수 수({vars.length}개)와 다른 줄: {mismatched.slice(0, 10).join(", ")}

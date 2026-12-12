@@ -11,6 +11,7 @@ describe("parsePaste", () => {
         { 번호: "A-2", 이름: "노트북" },
       ],
       mismatched: [],
+      hasHeader: false,
     });
   });
   it("변수가 하나면 쉼표를 값으로 둔다", () => {
@@ -26,6 +27,46 @@ describe("parsePaste", () => {
     const r = parsePaste("1,2\n3\n4,5,6", ["x", "y"]);
     expect(r.mismatched).toEqual([2, 3]);
     expect(r.rows[1]).toEqual({ x: "3", y: "" });
+  });
+  it("따옴표 안의 줄바꿈은 같은 칸이다", () => {
+    expect(parsePaste('"가\n나"\tx\n다\ty', ["a", "b"]).rows).toEqual([
+      { a: "가\n나", b: "x" },
+      { a: "다", b: "y" },
+    ]);
+    expect(parsePaste('x,"가\r\n나"\r\n', ["a", "b"]).rows).toEqual([{ a: "x", b: "가\n나" }]);
+    expect(parsePaste('"가\n나"\n다', ["a"]).rows).toEqual([{ a: "가\n나" }, { a: "다" }]);
+  });
+  it("따옴표 안의 탭과 겹따옴표를 지킨다", () => {
+    expect(parsePaste('"a\tb","c"', ["x", "y"]).rows).toEqual([{ x: "a\tb", y: "c" }]);
+    expect(parsePaste('"a\tb"\t"c ""d""\n,"', ["x", "y"]).rows).toEqual([
+      { x: "a\tb", y: 'c "d"\n,' },
+    ]);
+    expect(parsePaste('"",""', ["x", "y"]).rows).toEqual([{ x: "", y: "" }]);
+  });
+  it("감싼 칸이 아닌 따옴표는 글자로 두고 다음 줄을 삼키지 않는다", () => {
+    expect(parsePaste('27" 모니터\tA\n"열림\tB\n"인용" 뒤\tC', ["x", "y"]).rows).toEqual([
+      { x: '27" 모니터', y: "A" },
+      { x: '"열림', y: "B" },
+      { x: '"인용" 뒤', y: "C" },
+    ]);
+    expect(parsePaste('"안녕", 친구', ["x"]).rows).toEqual([{ x: '"안녕", 친구' }]);
+  });
+  it("여러 줄짜리 칸 뒤에도 원문의 줄 번호를 알려 준다", () => {
+    expect(parsePaste('"가\n나",1\n\n다', ["x", "y"]).mismatched).toEqual([4]);
+  });
+  it("머리글 줄을 빼고 그 열 순서로 연결한다", () => {
+    const expected = { rows: [{ 이름: "홍", 번호: "1" }], mismatched: [], hasHeader: true };
+    expect(parsePaste("이름,번호\n홍,1", ["이름", "번호"])).toEqual(expected);
+    expect(parsePaste('\n 번호 \t" 이름 "\n1\t홍', ["이름", "번호"])).toEqual(expected);
+    expect(parsePaste("위치\n창고", ["위치"]).rows).toEqual([{ 위치: "창고" }]);
+    expect(parsePaste("이름,번호", ["이름", "번호"]).rows).toEqual([]);
+  });
+  it("이름이 일부만 맞거나 첫 줄이 아니면 값이다", () => {
+    for (const text of ["이름,1", "이름,이름", "이름,번호,비고", "홍,1\n이름,번호"]) {
+      const r = parsePaste(text, ["이름", "번호"]);
+      expect(r.hasHeader).toBe(false);
+      expect(r.rows).toHaveLength(text.split("\n").length);
+    }
   });
 });
 
