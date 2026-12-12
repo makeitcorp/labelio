@@ -9,26 +9,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { useConfirm } from "@/hooks/use-confirm";
-import { deletePrinter, savePrinter, type PrinterProfile } from "@/ipc/commands";
+import { deletePrinter, savePrinter, type DriverList, type PrinterProfile } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
-import { parsePrinterForm, type PrinterForm } from "./checks";
-
-const DPI_OPTIONS = [203, 300, 600];
-const EMPTY: PrinterForm = { name: "", host: "", port: "9100", dpi: 203 };
+import { PrinterFormView } from "./printer-form";
+import { usePrinterStore } from "./printer-store";
+import { describeProfile, formFrom, newForm, parseForm, type PrinterForm } from "./profile";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** 아직 못 읽었으면 null */
+  drivers: DriverList | null;
   printers: PrinterProfile[];
   onSaved: (saved: PrinterProfile) => Promise<void>;
   onDeleted: () => Promise<void>;
@@ -42,7 +34,7 @@ export function PrinterManager({ open, onOpenChange, ...props }: Props) {
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-md">
         <DialogHeader>
           <DialogTitle>프린터 관리</DialogTitle>
-          <DialogDescription>네트워크에 연결된 ZPL 프린터(Zebra 등)를 등록합니다.</DialogDescription>
+          <DialogDescription>프린터 언어와 연결 방식을 골라 등록합니다.</DialogDescription>
         </DialogHeader>
         <ManagerBody {...props} locked={locked} />
       </DialogContent>
@@ -51,34 +43,38 @@ export function PrinterManager({ open, onOpenChange, ...props }: Props) {
 }
 
 function ManagerBody({
+  drivers,
   printers,
   onSaved,
   onDeleted,
   locked,
 }: Omit<Props, "open" | "onOpenChange"> & { locked: React.RefObject<boolean> }) {
   const confirm = useConfirm();
+  const loadDrivers = usePrinterStore((s) => s.loadDrivers);
   // null이면 목록, id가 빈 문자열이면 새 프린터
   const [editingId, setEditingId] = React.useState<string | null>(
     printers.length === 0 ? "" : null,
   );
-  const [form, setForm] = React.useState<PrinterForm>(EMPTY);
+  // 손대기 전에는 null. 등록부가 늦게 와도 그때의 기본값으로 시작한다
+  const [draft, setDraft] = React.useState<PrinterForm | null>(null);
   const [busy, setBusy] = React.useState(false);
 
-  const startEdit = (p: PrinterProfile | null) => {
-    setEditingId(p?.id ?? "");
-    setForm(p ? { name: p.name, host: p.host, port: String(p.port), dpi: p.dpi } : EMPTY);
+  // 처음에 못 읽었으면 여기서 다시 읽는다
+  React.useEffect(() => void loadDrivers(), [loadDrivers]);
+
+  const startEdit = (id: string) => {
+    setEditingId(id);
+    setDraft(null);
   };
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (busy || editingId === null) return;
+  const editing = printers.find((p) => p.id === editingId);
+  const form = draft ?? (drivers && (editing ? formFrom(drivers, editing) : newForm(drivers)));
+
+  const submit = async () => {
+    if (busy || editingId === null || !drivers || !form) return;
     setBusy(true);
     try {
-      const saved = await savePrinter({
-        id: editingId,
-        driver: printers.find((p) => p.id === editingId)?.driver ?? "zpl_tcp",
-        ...parsePrinterForm(form),
-      });
+      const saved = await savePrinter({ id: editingId, ...parseForm(drivers, form) });
       await onSaved(saved);
       setEditingId(null);
     } catch (err) {
@@ -118,15 +114,18 @@ function ManagerBody({
             <li key={p.id} className="flex shrink-0 items-center gap-1 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{p.name}</p>
-                <p className="truncate text-xs text-muted-foreground">
-                  {p.host}:{p.port}, {p.dpi}dpi
+                <p
+                  className="truncate text-xs text-muted-foreground"
+                  title={describeProfile(drivers, p)}
+                >
+                  {describeProfile(drivers, p)}
                 </p>
               </div>
               <Button
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${p.name} 수정`}
-                onClick={() => startEdit(p)}
+                onClick={() => startEdit(p.id)}
               >
                 <PencilIcon />
               </Button>
@@ -141,7 +140,7 @@ function ManagerBody({
             </li>
           ))}
         </ul>
-        <Button variant="outline" onClick={() => startEdit(null)}>
+        <Button variant="outline" onClick={() => startEdit("")}>
           <PlusIcon />
           프린터 추가
         </Button>
@@ -149,71 +148,25 @@ function ManagerBody({
     );
   }
 
-  const dpiOptions = DPI_OPTIONS.includes(form.dpi) ? DPI_OPTIONS : [form.dpi, ...DPI_OPTIONS];
-
-  return (
-    <form className="-mx-1 flex min-h-0 flex-col gap-3 overflow-y-auto px-1 pb-1 *:shrink-0" onSubmit={submit}>
-      <div className="grid gap-1.5">
-        <Label htmlFor="printer-name">이름</Label>
-        <Input
-          id="printer-name"
-          value={form.name}
-          placeholder="사무실 프린터"
-          onChange={(e) => setForm({ ...form, name: e.target.value })}
-        />
-      </div>
-      <div className="grid grid-cols-[1fr_6rem] gap-2">
-        <div className="grid gap-1.5">
-          <Label htmlFor="printer-host">호스트</Label>
-          <Input
-            id="printer-host"
-            value={form.host}
-            placeholder="192.0.2.10"
-            autoCapitalize="off"
-            autoCorrect="off"
-            spellCheck={false}
-            onChange={(e) => setForm({ ...form, host: e.target.value })}
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label htmlFor="printer-port">포트</Label>
-          <Input
-            id="printer-port"
-            inputMode="numeric"
-            value={form.port}
-            onChange={(e) => setForm({ ...form, port: e.target.value })}
-          />
-        </div>
-      </div>
-      <div className="grid gap-1.5">
-        <Label htmlFor="printer-dpi">해상도</Label>
-        <Select
-          value={form.dpi}
-          onValueChange={(dpi) => dpi !== null && setForm({ ...form, dpi })}
-          items={dpiOptions.map((d) => ({ value: d, label: `${d}dpi` }))}
-        >
-          <SelectTrigger id="printer-dpi" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {dpiOptions.map((d) => (
-              <SelectItem key={d} value={d}>
-                {d}dpi
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="flex justify-end gap-2">
-        {printers.length > 0 && (
-          <Button type="button" variant="outline" onClick={() => setEditingId(null)}>
-            취소
-          </Button>
-        )}
-        <Button type="submit" disabled={busy}>
-          저장
+  if (!drivers || !form) {
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-muted-foreground">지원하는 프린터 종류를 읽는 중입니다.</p>
+        <Button variant="outline" size="sm" onClick={() => void loadDrivers()}>
+          다시 읽기
         </Button>
       </div>
-    </form>
+    );
+  }
+
+  return (
+    <PrinterFormView
+      drivers={drivers}
+      form={form}
+      busy={busy}
+      onChange={setDraft}
+      onSubmit={() => void submit()}
+      onCancel={printers.length > 0 ? () => setEditingId(null) : null}
+    />
   );
 }

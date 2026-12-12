@@ -7,6 +7,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- Printer languages and connections are now separate parts that can be combined. The app builds the printer form from what each part supports
+- TSPL printers (not tested on a real printer yet)
+- A connection that writes printer commands to a file
+- Paper type, darkness and speed settings for each printer
 - Automatic updates (a notice when a new version is available, installed only when you click) and a release workflow
 - Data tables: open CSV and Excel files (with automatic encoding detection for Korean CSV files), paste, type in values, fill number ranges, link columns to variables, choose rows, and set copies per row
 - Automatic text shrinking, and checks before printing (text that does not fit, empty values, wrong copy counts)
@@ -16,7 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Editing canvas: place text, QR codes, lines, rectangles and images. Select, move and resize, snap guides, zoom, and edit text in place
 - Canvas panning limit: the label never leaves the visible area
 - Properties and layers panels, label size presets and custom sizes, undo, and keyboard shortcuts
-- 1-bit print preview (threshold, dithering), and saving as PNG or ZPL
+- 1-bit print preview (threshold, dithering), and saving as PNG or as a printer command file
 - ZPL printers over TCP: add printers, check their status and print. Print many labels with `{{variables}}` and a list of values or a number range
 - Saving and opening label files (`.labelio.json`)
 - MIT license, README, contributing guide, security policy, and issue and pull request templates

@@ -10,16 +10,28 @@ Thank you for your interest. Issues and pull requests can be in English or Korea
 - For new features or larger changes, please open an issue first so we can agree on the direction before you spend time on it.
 - For a new printer, use the "Printer support" issue form. We need the model, the resolution and how it connects.
 
-## Setup
+## Development setup
 
-Follow "Run from source" in the [README](README.md), then:
+You need:
+
+- [Rust](https://www.rust-lang.org/tools/install) (stable)
+- [Node.js](https://nodejs.org/) 22.12 or later in the 22 series, or 24
+- The Tauri prerequisites for your system: <https://tauri.app/start/prerequisites/>
+
+Run the app from the project folder:
 
 ```bash
 npm install
 npm run tauri dev
 ```
 
-You do not need a printer. Use a fake printer on `127.0.0.1` for tests.
+Build an installer without the signed update files:
+
+```bash
+npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
+```
+
+You do not need a printer. Use a fake printer on `127.0.0.1` for tests, or add a printer that writes to a file.
 
 ## Check before you open a pull request
 
@@ -31,6 +43,12 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+## Adding a printer
+
+Supporting every label printer is the goal of this project, so new printers are very welcome. A printer is a **language** (how to turn the label image into commands) combined with a **connection** (how to send the bytes). Adding one usually means one new file and one line to register it.
+
+[Adding a printer](docs/adding-a-printer.md) explains what to write and how to test it. If nobody has printed with it yet, mark it as experimental.
 
 ## Branches
 

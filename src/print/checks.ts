@@ -1,4 +1,3 @@
-import { parseIntIn } from "@/data/int";
 import type { PrinterProfile, PrinterStatus } from "@/ipc/commands";
 import type { LabelSize } from "@/model/types";
 import { dotsToMm, mmToDots } from "@/model/units";
@@ -33,22 +32,4 @@ export function printWarnings(
     );
   }
   return warnings;
-}
-
-export interface PrinterForm {
-  name: string;
-  host: string;
-  port: string;
-  dpi: number;
-}
-
-export function parsePrinterForm(form: PrinterForm): Omit<PrinterProfile, "id" | "driver"> {
-  const name = form.name.trim();
-  const host = form.host.trim();
-  if (!name) throw new Error("프린터 이름을 넣어 주세요");
-  if (!host) throw new Error("호스트(IP 주소나 이름)를 넣어 주세요");
-  if (/[\s/]/.test(host)) throw new Error("호스트에는 주소만 넣어 주세요 (예: 192.0.2.10)");
-  const port = parseIntIn(form.port, 1, 65535);
-  if (port === null) throw new Error("포트는 1~65535로 넣어 주세요");
-  return { name, host, port, dpi: form.dpi };
 }

@@ -4,7 +4,9 @@ English | [한국어](README.ko.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A desktop app for designing labels and printing them on label printers, with a preview that shows the exact dots sent to the printer.
+A label editor that aims to work with every label printer. Printer languages and connections are separate, replaceable parts, and the preview shows the exact dots sent to the printer.
+
+Today it can create ZPL and TSPL commands and send them over the network. Other printers are planned: see [Supported printers](#supported-printers).
 
 Built with Tauri 2 (Rust), React and TypeScript.
 
@@ -12,11 +14,11 @@ Built with Tauri 2 (Rust), React and TypeScript.
 
 **Early development.** Please read this before you rely on it:
 
-- **Not tested on a real printer yet.** So far, print jobs have only been sent to a fake TCP printer. The ZPL it received was turned back into an image and matched the preview.
+- **Not tested on a real printer yet.** So far, ZPL print jobs have only been sent to a fake TCP printer. The ZPL it received was turned back into an image and matched the preview. TSPL has only been checked by automated tests.
 - **Barcodes have only been read by software decoders**, not scanned from printed labels.
 - **The app has only been run on macOS.** Build settings for Windows and Linux exist, but nobody has checked them.
 - **The app's interface is in Korean only.** There is no English interface.
-- There is no release yet. The file format and behavior may change.
+- The file format and behavior may change.
 
 ## Features
 
@@ -38,51 +40,55 @@ Built with Tauri 2 (Rust), React and TypeScript.
 
 **Preview and print**
 
-- What you see is what is sent. The whole label is drawn as a 1-bit (black and white) image, and the same conversion is used for the preview, for printing and for ZPL files. Printer fonts and printer barcode commands are not used
+- What you see is what is sent. The whole label is drawn as a 1-bit (black and white) image, and the same conversion is used for the preview, for printing and for printer command files. Printer fonts and printer barcode commands are not used
 - Adjustable black threshold, and optional dithering for photos
 - Checks before printing: text that does not fit, invalid barcodes, QR content that is too long, wrong copy counts and empty values, listed by row number
 - Print direction: rotate the output by 90, 180 or 270 degrees without changing your design
-- Print over the network to ZPL printers, or save as ZPL or PNG
+- Print over the network, or save the label as a printer command file or a PNG image
+- Paper type, darkness and speed can be set for each printer. If you leave them empty, the printer keeps its own settings
 
 **Updates**
 
-- The app looks for a new version when it starts, and installs it only when you click. There is no release yet, so there is nothing to update to
+- The app looks for a new version when it starts, and installs it only when you click
 
 ## Supported printers
 
-| Printer | Connection | Status |
-|---|---|---|
-| Printers that accept ZPL | Network (TCP, port 9100 by default) | Implemented, not tested on a real printer |
-| Niimbot and other Bluetooth printers | Bluetooth LE | Planned, not implemented |
+A printer works when the app supports both its **language** and its **connection**. Most label printers accept one or two languages, which you can find in the printer's manual.
 
-USB printing is not supported. If you try a printer, please share the result with the "Printer support" issue form.
+| Language | Network (TCP) | Command file | Bluetooth LE, USB |
+|---|---|---|---|
+| ZPL (Zebra and compatible) | Not tested on a real printer | Available | Planned |
+| TSPL (TSC and compatible) | Not tested on a real printer | Available | Planned |
+| EPL | Planned | Planned | Planned |
+| ESC/POS labels | Planned | Planned | Planned |
+| Niimbot, Brother, DYMO | Planned | Planned | Planned |
+
+"Planned" means there is no code for it yet. The default network port is 9100. The app can also read the printer's status over the network, which has not been tested on a real printer either.
+
+If you try a printer, please share the result with the "Printer support" issue form. To add one yourself, see [Adding a printer](docs/adding-a-printer.md).
 
 ## Install
 
-There are no downloads yet. For now, run the app from source.
+Download the file for your system from the [latest release](https://github.com/makeitcorp/labelio/releases/latest).
 
-When releases start, macOS builds will not be signed with an Apple developer certificate or notarized unless that is set up first. macOS may warn you when you open such an app.
+| System | File |
+|---|---|
+| macOS, Apple silicon (M1 and later) | `.dmg` with `aarch64` in its name |
+| macOS, Intel | `.dmg` with `x64` in its name |
+| Windows (64-bit) | `.exe` installer, or `.msi` |
+| Linux (64-bit, x86) | `.AppImage`, `.deb` or `.rpm` |
 
-## Run from source
+After that, the app tells you when a new version is available.
 
-You need:
+**Opening it for the first time on macOS.** The app is not signed with an Apple developer certificate or notarized yet, so macOS blocks it the first time:
 
-- [Rust](https://www.rust-lang.org/tools/install) (stable)
-- [Node.js](https://nodejs.org/) 22.12 or later in the 22 series, or 24
-- The Tauri prerequisites for your system: <https://tauri.app/start/prerequisites/>
+1. Move the app to your Applications folder and open it. Close the warning.
+2. Open **System Settings** → **Privacy & Security** and scroll down to the message about labelio.
+3. Click **Open Anyway** and confirm.
 
-In the project folder:
+Only do this for a file you downloaded from the release page above. The Windows installer is not signed either, so Windows may show a warning.
 
-```bash
-npm install
-npm run tauri dev
-```
-
-To build the app without the signed update files:
-
-```bash
-npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
-```
+To build the app yourself, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## How to use it
 
@@ -91,7 +97,7 @@ The Korean names in parentheses are the ones you will see in the app.
 1. **Design the label.** Set the label size in the top bar. Add items from the toolbar on the left and edit them in the panel on the right (속성).
 2. **Connect data, if you need it.** Write `{{name}}` in a text, QR code or barcode. Open the data window (데이터), then open a file or paste a table. Columns with the same name as a variable are linked for you.
 3. **Check the preview.** The preview at the bottom right shows the 1-bit result. Use the arrows to step through the rows.
-4. **Print.** Add a printer (프린터 추가) with its address, for example `192.0.2.10`, and press print (인쇄). The print window lists any problems and shows the total number of labels. Nothing is printed until you press the print button in that window.
+4. **Print.** Add a printer (프린터 추가): choose its language and connection, and enter its address, for example `192.0.2.10`. Then press print (인쇄). The print window lists any problems and shows the total number of labels. Nothing is printed until you press the print button in that window.
 
 ## File format
 
@@ -101,11 +107,11 @@ The contents of your data table are **not** saved in the label file. Only the li
 
 ## Roadmap
 
-- Test with real ZPL printers and scan printed barcodes
+- Test ZPL and TSPL on real printers, and scan printed barcodes
 - Check the app on Windows and Linux
-- First release
 - Signing and notarization for macOS
-- Niimbot printers over Bluetooth LE
+- More connections: Bluetooth LE and USB
+- More languages: EPL, ESC/POS labels, Niimbot, Brother and DYMO
 
 ## Contributing
 
@@ -115,4 +121,4 @@ Bug reports and printer test results are welcome, in English or Korean. Please r
 
 [MIT](LICENSE). Copyright (c) 2026 MakeIT.
 
-Zebra, ZPL and Niimbot are trademarks of their owners. This project is not affiliated with them.
+Zebra, ZPL, TSC, TSPL, Niimbot, Brother, DYMO and other product names belong to their owners. This project is not affiliated with them.

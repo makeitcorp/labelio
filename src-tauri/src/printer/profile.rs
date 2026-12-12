@@ -8,42 +8,83 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+use super::{fields::Values, language::MediaOptions};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrinterProfile {
+    /// 새로 만들 때는 비어 있다
+    pub id: String,
+    pub name: String,
+    pub language: String,
+    pub transport: TransportConfig,
+    pub dpi: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<MediaOptions>,
+    /// 언어별 추가 설정
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub options: Option<Values>,
+}
+
+/// `{ kind: "tcp", host, port }`처럼 연결 방식의 칸이 `kind`와 나란히 놓인다
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TransportConfig {
+    pub kind: String,
+    #[serde(flatten)]
+    pub values: Values,
+}
+
+/// 언어와 연결을 나누기 전의 모양
+#[derive(Deserialize)]
+struct LegacyProfile {
+    id: String,
+    name: String,
+    driver: LegacyDriver,
+    host: String,
+    port: u16,
+    dpi: u32,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DriverKind {
+enum LegacyDriver {
     ZplTcp,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PrinterProfile {
-    pub id: String,
-    pub name: String,
-    pub driver: DriverKind,
-    pub host: String,
-    pub port: u16,
-    pub dpi: u32,
+impl From<LegacyProfile> for PrinterProfile {
+    fn from(old: LegacyProfile) -> Self {
+        let LegacyDriver::ZplTcp = old.driver;
+        let mut values = Values::new();
+        values.insert("host".into(), old.host.into());
+        values.insert("port".into(), old.port.into());
+        Self {
+            id: old.id,
+            name: old.name,
+            language: "zpl".into(),
+            transport: TransportConfig {
+                kind: "tcp".into(),
+                values,
+            },
+            dpi: old.dpi,
+            media: None,
+            options: None,
+        }
+    }
 }
 
-impl PrinterProfile {
-    fn normalized(mut self) -> Result<Self, String> {
-        self.name = self.name.trim().to_owned();
-        self.host = self.host.trim().to_owned();
-        if self.name.is_empty() {
-            return Err("프린터 이름을 입력해 주세요.".into());
-        }
-        if self.host.is_empty() {
-            return Err("프린터 주소를 입력해 주세요.".into());
-        }
-        if self.port == 0 {
-            return Err("포트는 1~65535 사이로 입력해 주세요.".into());
-        }
-        if self.dpi == 0 {
-            return Err("해상도(dpi)는 1 이상으로 입력해 주세요.".into());
-        }
-        Ok(self)
-    }
+fn parse(text: &str) -> serde_json::Result<Vec<PrinterProfile>> {
+    serde_json::from_str::<Vec<Value>>(text)?
+        .into_iter()
+        .map(|value| {
+            if value.get("driver").is_some() {
+                serde_json::from_value::<LegacyProfile>(value).map(Into::into)
+            } else {
+                serde_json::from_value(value)
+            }
+        })
+        .collect()
 }
 
 pub struct ProfileStore {
@@ -72,8 +113,8 @@ impl ProfileStore {
             .ok_or_else(not_found)
     }
 
-    pub fn save(&self, profile: PrinterProfile) -> Result<PrinterProfile, String> {
-        let mut profile = profile.normalized()?;
+    /// 값은 `Registry::check`를 거친 것이어야 한다
+    pub fn save(&self, mut profile: PrinterProfile) -> Result<PrinterProfile, String> {
         let _guard = self.guard();
         let mut profiles = self.read()?;
         if profile.id.is_empty() {
@@ -113,7 +154,7 @@ impl ProfileStore {
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(format!("프린터 목록을 읽지 못했습니다: {e}")),
         };
-        serde_json::from_str(&text).map_err(|e| {
+        parse(&text).map_err(|e| {
             format!(
                 "프린터 목록 파일이 깨졌습니다 ({}): {e}",
                 self.path.display()
@@ -145,17 +186,16 @@ fn not_found() -> String {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     fn sample(name: &str) -> PrinterProfile {
-        PrinterProfile {
-            id: String::new(),
-            name: name.into(),
-            driver: DriverKind::ZplTcp,
-            host: " 192.0.2.10 ".into(),
-            port: 9100,
-            dpi: 203,
-        }
+        serde_json::from_value(json!({
+            "id": "", "name": name, "language": "zpl", "dpi": 203,
+            "transport": { "kind": "tcp", "host": "192.0.2.10", "port": 9100 }
+        }))
+        .unwrap()
     }
 
     fn store() -> (tempfile::TempDir, ProfileStore) {
@@ -173,7 +213,6 @@ mod tests {
         let second = store.save(sample("둘")).unwrap();
         assert!(!first.id.is_empty());
         assert_ne!(first.id, second.id);
-        assert_eq!(first.host, "192.0.2.10");
 
         let renamed = PrinterProfile {
             name: "새 이름".into(),
@@ -188,28 +227,6 @@ mod tests {
         assert_eq!(store.list().unwrap(), [second]);
         assert!(store.get(&first.id).is_err());
         assert!(store.save(first).is_err());
-    }
-
-    #[test]
-    fn rejects_invalid_profiles() {
-        let (_dir, store) = store();
-        let ok = sample("이름");
-        let bad = [
-            sample("  "),
-            PrinterProfile {
-                host: " ".into(),
-                ..ok.clone()
-            },
-            PrinterProfile {
-                port: 0,
-                ..ok.clone()
-            },
-            PrinterProfile { dpi: 0, ..ok },
-        ];
-        for profile in bad {
-            assert!(store.save(profile).is_err());
-        }
-        assert!(!store.path.exists());
     }
 
     #[test]
@@ -235,14 +252,56 @@ mod tests {
     }
 
     #[test]
+    fn old_file_moves_to_the_new_shape() {
+        let (_dir, store) = store();
+        fs::create_dir_all(store.path.parent().unwrap()).unwrap();
+        let old = r#"[
+            {"id":"a","name":"하나","driver":"zpl_tcp","host":"192.0.2.10","port":9101,"dpi":200},
+            {"id":"b","name":"둘","language":"tspl","transport":{"kind":"tcp","host":"192.0.2.11","port":9100},"dpi":300}
+        ]"#;
+        fs::write(&store.path, old).unwrap();
+
+        let profiles = store.list().unwrap();
+        let moved = json!({
+            "id": "a", "name": "하나", "language": "zpl", "dpi": 200,
+            "transport": { "kind": "tcp", "host": "192.0.2.10", "port": 9101 }
+        });
+        assert_eq!(serde_json::to_value(&profiles[0]).unwrap(), moved);
+        assert_eq!(profiles[1].language, "tspl");
+
+        // 다음 저장 때 파일도 새 모양이 된다
+        store.save(sample("셋")).unwrap();
+        let saved: Value = serde_json::from_str(&fs::read_to_string(&store.path).unwrap()).unwrap();
+        assert_eq!(saved[0], moved);
+        assert_eq!(saved.as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn unknown_language_or_transport_is_kept() {
+        let (_dir, store) = store();
+        let mut newer = sample("새 버전에서 만든 것");
+        newer.language = "future".into();
+        newer.transport.kind = "telepathy".into();
+        let newer = store.save(newer).unwrap();
+        let other = store.save(sample("다른 것")).unwrap();
+        assert_eq!(store.list().unwrap(), [newer, other]);
+    }
+
+    #[test]
     fn json_matches_frontend_contract() {
-        let json = serde_json::to_value(sample("이름")).unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({
-                "id": "", "name": "이름", "driver": "zpl_tcp",
-                "host": " 192.0.2.10 ", "port": 9100, "dpi": 203
-            })
-        );
+        let full = json!({
+            "id": "a", "name": "이름", "language": "tspl", "dpi": 203,
+            "transport": { "kind": "tcp", "host": "192.0.2.10", "port": 9100 },
+            "media": { "kind": "gap", "gapMm": 2.5, "density": 8, "speed": 4 },
+            "options": { "direction": "1" }
+        });
+        let profile: PrinterProfile = serde_json::from_value(full.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&profile).unwrap(), full);
+
+        let mut empty = full;
+        empty["media"] = Value::Null;
+        empty["options"] = Value::Null;
+        let profile: PrinterProfile = serde_json::from_value(empty).unwrap();
+        assert_eq!((profile.media, profile.options), (None, None));
     }
 }

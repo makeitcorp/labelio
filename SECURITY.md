@@ -4,7 +4,7 @@ English | [한국어](SECURITY.ko.md)
 
 ## Supported versions
 
-There is no release yet. Security fixes go to the latest `develop` branch only.
+Security fixes are made for the latest release only. Please update before you report a problem.
 
 ## Report a vulnerability
 

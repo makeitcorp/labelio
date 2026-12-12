@@ -1,14 +1,8 @@
 import * as React from "react";
-import { toast } from "sonner";
-import {
-  listPrinters,
-  printerStatus,
-  type PrinterProfile,
-  type PrinterStatus,
-} from "@/ipc/commands";
+import { printerStatus, type PrinterStatus } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
-
-const SELECTED_KEY = "labelio.printerId";
+import { selectedPrinter, usePrinterStore } from "./printer-store";
+import { canAskStatus } from "./profile";
 
 export interface StatusState {
   status: PrinterStatus | null;
@@ -20,31 +14,15 @@ const IDLE: StatusState = { status: null, error: null, loading: false };
 
 /** 프린터 목록·선택·상태. 상태는 프린터를 고를 때와 refreshStatus를 부를 때만 묻는다 */
 export function usePrinters() {
-  const [printers, setPrinters] = React.useState<PrinterProfile[]>([]);
-  const [selectedId, setSelectedId] = React.useState<string | null>(() =>
-    localStorage.getItem(SELECTED_KEY),
-  );
+  const { drivers, printers, select, reload, loadDrivers } = usePrinterStore();
+  const selected = usePrinterStore(selectedPrinter);
   const [statusState, setStatusState] = React.useState<StatusState>(IDLE);
   const generation = React.useRef(0);
 
-  const reload = React.useCallback(async () => {
-    try {
-      setPrinters(await listPrinters());
-    } catch (e) {
-      toast.error(errorMessage(e, "프린터 목록을 읽지 못했습니다"));
-    }
-  }, []);
-
   React.useEffect(() => {
     void reload();
-  }, [reload]);
-
-  const select = React.useCallback((id: string) => {
-    localStorage.setItem(SELECTED_KEY, id);
-    setSelectedId(id);
-  }, []);
-
-  const selected = printers.find((p) => p.id === selectedId) ?? null;
+    void loadDrivers();
+  }, [reload, loadDrivers]);
 
   const refreshStatus = React.useCallback(async (id: string | null) => {
     // 프린터를 바꾼 뒤에 온 이전 프린터의 응답은 버린다
@@ -67,13 +45,12 @@ export function usePrinters() {
     if (mine === generation.current) setStatusState(next);
   }, []);
 
-  // 주소를 고쳤을 때도 새 주소로 다시 묻는다
-  const id = selected?.id ?? null;
-  const host = selected?.host;
-  const port = selected?.port;
+  // 언어나 주소를 고쳤을 때도 다시 묻는다. 물을 수 없는 조합이면 이전 상태를 지운다
+  const askId = selected && canAskStatus(drivers, selected) ? selected.id : null;
+  const route = selected && JSON.stringify([selected.language, selected.transport]);
   React.useEffect(() => {
-    void refreshStatus(id);
-  }, [id, host, port, refreshStatus]);
+    void refreshStatus(askId);
+  }, [askId, route, refreshStatus]);
 
-  return { printers, selected, select, reload, statusState, refreshStatus };
+  return { drivers, printers, selected, select, reload, statusState, refreshStatus };
 }

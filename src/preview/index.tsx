@@ -1,6 +1,6 @@
 import * as React from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import { writeFile } from "@tauri-apps/plugin-fs";
 import { DownloadIcon, Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,14 +10,15 @@ import { Label } from "@/components/ui/label";
 import { RecordNavigator } from "@/data";
 import { renderDocToPng } from "@/editor";
 import { safeFileName } from "@/file/file-name";
-import { exportZpl } from "@/ipc/commands";
+import { exportCommands, type ExportTarget } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
 import type { LabelDoc } from "@/model/types";
 import { dotsToMm } from "@/model/units";
 import { applyVars, collectVars } from "@/model/vars";
 import { useDataStore } from "@/store/data-store";
 import { useDocStore } from "@/store/doc-store";
-import { dataUrlToBytes, renderMono } from "./mono";
+import { base64ToBytes, dataUrlToBytes, renderMono } from "./mono";
+import { CommandFileButton } from "./command-file-button";
 import { MonoImage } from "./mono-image";
 import { PrintRotationNote } from "./print-rotation-note";
 import { useMonoPreview } from "./use-mono-preview";
@@ -35,14 +36,17 @@ async function savePng(doc: LabelDoc): Promise<boolean> {
   return true;
 }
 
-async function saveZpl(doc: LabelDoc): Promise<boolean> {
+async function saveCommands(doc: LabelDoc, target: ExportTarget): Promise<boolean> {
+  const pngDataUrl = await renderDocToPng(doc, { forPrint: true });
+  // 확장자가 언어마다 달라 명령을 먼저 만든다
+  const { base64, extension } = await exportCommands(target, [{ pngDataUrl, copies: 1 }], doc.mono);
   const path = await save({
-    title: "ZPL 저장",
-    defaultPath: `${safeFileName(doc.name)}.zpl`,
-    filters: [{ name: "ZPL", extensions: ["zpl"] }],
+    title: "명령 파일 저장",
+    defaultPath: `${safeFileName(doc.name)}.${extension}`,
+    filters: [{ name: "프린터 명령", extensions: [extension] }],
   });
   if (!path) return false;
-  await writeTextFile(path, await exportZpl(await renderDocToPng(doc, { forPrint: true }), doc.mono));
+  await writeFile(path, base64ToBytes(base64));
   return true;
 }
 
@@ -142,15 +146,11 @@ export function PreviewPane() {
           <DownloadIcon />
           PNG 저장
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
+        <CommandFileButton
+          labelDpi={dpi}
           disabled={exporting}
-          onClick={() => void runExport(saveZpl)}
-        >
-          <DownloadIcon />
-          ZPL 저장
-        </Button>
+          onSave={(target) => void runExport((doc) => saveCommands(doc, target))}
+        />
       </div>
 
       <Dialog open={zoomed && result !== null} onOpenChange={setZoomed}>

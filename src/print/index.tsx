@@ -2,6 +2,7 @@ import * as React from "react";
 import {
   CircleCheckIcon,
   CircleHelpIcon,
+  FileOutputIcon,
   Loader2Icon,
   PrinterIcon,
   Settings2Icon,
@@ -18,6 +19,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PrintDialog } from "./print-dialog";
 import { PrinterManager } from "./printer-manager";
+import { canAskStatus, writesFile } from "./profile";
 import { usePrinters, type StatusState } from "./use-printers";
 
 function StatusIcon({ status, error, loading }: StatusState) {
@@ -29,9 +31,12 @@ function StatusIcon({ status, error, loading }: StatusState) {
 
 /** 상단 막대에 들어가는 프린터 선택 + 인쇄 버튼 */
 export function PrintControls() {
-  const { printers, selected, select, reload, statusState, refreshStatus } = usePrinters();
+  const { drivers, printers, selected, select, reload, statusState, refreshStatus } = usePrinters();
   const [managing, setManaging] = React.useState(false);
   const [printing, setPrinting] = React.useState(false);
+
+  const hasStatus = selected !== null && canAskStatus(drivers, selected);
+  const toFile = selected !== null && writesFile(drivers, selected);
 
   const statusText = statusState.loading
     ? "프린터 상태를 확인하는 중"
@@ -58,7 +63,7 @@ export function PrintControls() {
         </Select>
       )}
 
-      {selected && (
+      {selected && hasStatus && (
         <Tooltip>
           <TooltipTrigger
             render={
@@ -92,17 +97,18 @@ export function PrintControls() {
         disabled={!selected}
         onClick={() => {
           if (!selected) return;
-          void refreshStatus(selected.id);
+          if (hasStatus) void refreshStatus(selected.id);
           setPrinting(true);
         }}
       >
-        <PrinterIcon />
-        인쇄
+        {toFile ? <FileOutputIcon /> : <PrinterIcon />}
+        {toFile ? "파일로 저장" : "인쇄"}
       </Button>
 
       <PrinterManager
         open={managing}
         onOpenChange={setManaging}
+        drivers={drivers}
         printers={printers}
         onSaved={async (saved) => {
           await reload();
@@ -116,6 +122,8 @@ export function PrintControls() {
           open={printing}
           onOpenChange={setPrinting}
           printer={selected}
+          hasStatus={hasStatus}
+          toFile={toFile}
           statusState={statusState}
           onRefreshStatus={() => void refreshStatus(selected.id)}
         />

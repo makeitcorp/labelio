@@ -10,16 +10,28 @@
 - 기능 추가나 큰 변경은 먼저 이슈로 이야기해 주세요. 시간을 들이기 전에 방향을 맞추기 위해서입니다.
 - 새 프린터는 「프린터 지원」 이슈 양식을 써 주세요. 기종, 해상도, 연결 방식이 필요합니다.
 
-## 준비
+## 개발 환경
 
-[README](README.ko.md)의 「소스에서 실행」을 따라 준비한 뒤:
+필요한 것:
+
+- [Rust](https://www.rust-lang.org/tools/install) (stable)
+- [Node.js](https://nodejs.org/) 22(22.12 이상) 또는 24
+- 운영체제별 Tauri 준비물: <https://tauri.app/start/prerequisites/>
+
+프로젝트 폴더에서 앱을 실행합니다.
 
 ```bash
 npm install
 npm run tauri dev
 ```
 
-프린터가 없어도 됩니다. 시험할 때는 `127.0.0.1`의 가짜 프린터를 쓰세요.
+서명이 필요한 업데이트 파일 없이 설치 파일을 빌드합니다.
+
+```bash
+npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":false}}'
+```
+
+프린터가 없어도 됩니다. 시험할 때는 `127.0.0.1`의 가짜 프린터를 쓰거나, 파일에 쓰는 프린터를 등록하세요.
 
 ## PR 보내기 전 확인
 
@@ -31,6 +43,12 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
 ```
+
+## 프린터 추가하기
+
+모든 라벨프린터를 지원하는 것이 이 프로젝트의 목표라서 새 프린터를 크게 환영합니다. 프린터는 **언어**(라벨 그림을 명령으로 바꾸는 방법)와 **연결 방식**(바이트를 보내는 방법)을 합친 것입니다. 보통은 새 파일 하나와 등록 한 줄이면 됩니다.
+
+무엇을 만들고 어떻게 시험하는지는 [프린터 추가하기](docs/adding-a-printer.ko.md)에 있습니다. 실제로 인쇄해 본 사람이 없다면 실물 시험 전(experimental)으로 표시해 주세요.
 
 ## 브랜치
 

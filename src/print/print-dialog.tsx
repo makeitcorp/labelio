@@ -3,6 +3,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CircleXIcon,
+  FileOutputIcon,
   Loader2Icon,
   PrinterIcon,
   RefreshCwIcon,
@@ -43,6 +44,10 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   printer: PrinterProfile;
+  /** 상태를 물을 수 있는 프린터인지 */
+  hasStatus: boolean;
+  /** 프린터가 아니라 파일에 쓰는 연결인지 */
+  toFile: boolean;
   statusState: StatusState;
   onRefreshStatus: () => void;
 }
@@ -61,8 +66,12 @@ export function PrintDialog({ open, onOpenChange, ...props }: Props) {
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>인쇄</DialogTitle>
-          <DialogDescription>{props.printer.name}(으)로 보냅니다.</DialogDescription>
+          <DialogTitle>{props.toFile ? "파일로 저장" : "인쇄"}</DialogTitle>
+          <DialogDescription>
+            {props.toFile
+              ? `${props.printer.name}에 정해 둔 파일에 인쇄 명령을 씁니다. 파일에 있던 내용은 지워집니다.`
+              : `${props.printer.name}(으)로 보냅니다.`}
+          </DialogDescription>
         </DialogHeader>
         <PrintBody
           {...props}
@@ -79,6 +88,8 @@ type Phase = { step: "idle" } | { step: "rendering"; done: number } | { step: "s
 
 function PrintBody({
   printer,
+  hasStatus,
+  toFile,
   statusState,
   onRefreshStatus,
   locked,
@@ -171,6 +182,7 @@ function PrintBody({
     setPrintError(null);
     try {
       if (
+        !toFile &&
         total > CONFIRM_OVER &&
         !(await confirm({
           title: `${total}장을 인쇄할까요?`,
@@ -192,11 +204,13 @@ function PrintBody({
       locked.current = true;
       setPhase({ step: "sending" });
       const { sent } = await printLabels(printer.id, pages, doc.mono);
-      toast.success(`라벨 ${sent}장을 프린터로 보냈습니다`);
+      toast.success(
+        toFile ? `라벨 ${sent}장의 명령을 파일에 저장했습니다` : `라벨 ${sent}장을 프린터로 보냈습니다`,
+      );
       onClose();
     } catch (e) {
       // 일부만 나왔을 수 있어, 몇 장째인지 적힌 문구가 사라지지 않게 자리에 남긴다
-      setPrintError(errorMessage(e, "인쇄하지 못했습니다"));
+      setPrintError(errorMessage(e, toFile ? "저장하지 못했습니다" : "인쇄하지 못했습니다"));
     } finally {
       running.current = false;
       locked.current = false;
@@ -259,23 +273,25 @@ function PrintBody({
           </div>
         )}
 
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="min-w-0 flex-1 truncate">
-            프린터 상태:{" "}
-            {statusState.loading
-              ? "확인하는 중"
-              : (statusState.error ?? statusState.status?.message ?? "모름")}
-          </span>
-          <Button
-            variant="ghost"
-            size="xs"
-            disabled={statusState.loading || busy}
-            onClick={onRefreshStatus}
-          >
-            <RefreshCwIcon />
-            다시 확인
-          </Button>
-        </div>
+        {hasStatus && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">
+              프린터 상태:{" "}
+              {statusState.loading
+                ? "확인하는 중"
+                : (statusState.error ?? statusState.status?.message ?? "모름")}
+            </span>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={statusState.loading || busy}
+              onClick={onRefreshStatus}
+            >
+              <RefreshCwIcon />
+              다시 확인
+            </Button>
+          </div>
+        )}
 
         {!tooMany && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -366,14 +382,24 @@ function PrintBody({
           disabled={!canPrint}
           onClick={() => void print()}
         >
-          {busy ? <Loader2Icon className="animate-spin" /> : <PrinterIcon />}
+          {busy ? (
+            <Loader2Icon className="animate-spin" />
+          ) : toFile ? (
+            <FileOutputIcon />
+          ) : (
+            <PrinterIcon />
+          )}
           {phase.step === "rendering"
             ? `준비 ${phase.done + 1}/${rows.length}`
             : phase.step === "sending"
-              ? "보내는 중"
+              ? toFile
+                ? "저장하는 중"
+                : "보내는 중"
               : total > 0
-                ? `${total}장 인쇄`
-                : "인쇄"}
+                ? `${total}장 ${toFile ? "저장" : "인쇄"}`
+                : toFile
+                  ? "저장"
+                  : "인쇄"}
         </Button>
       </div>
       {!copiesValid && (

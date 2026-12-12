@@ -11,6 +11,8 @@ export function dataUrlToBytes(dataUrl: string): Uint8Array {
   const marker = ";base64,";
   const at = dataUrl.indexOf(marker);
   if (at < 0) throw new Error("그림 데이터 형식이 잘못되었습니다");
-  const bin = atob(dataUrl.slice(at + marker.length));
-  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return base64ToBytes(dataUrl.slice(at + marker.length));
 }
+
+export const base64ToBytes = (base64: string): Uint8Array =>
+  Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));

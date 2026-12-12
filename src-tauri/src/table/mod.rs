@@ -3,16 +3,11 @@
 mod excel;
 mod text;
 
-use std::{
-    collections::HashSet,
-    fs::File,
-    io::Read,
-    path::{Path, PathBuf},
-    sync::{Mutex, PoisonError},
-};
+use std::{collections::HashSet, fs::File, io::Read, path::Path};
 
 use serde::{Deserialize, Serialize};
 
+use crate::picked::PickedPaths;
 use text::{Delimiter, TextEncoding};
 
 const TEXT_EXTENSIONS: [&str; 3] = ["csv", "tsv", "txt"];
@@ -25,28 +20,6 @@ const MAX_COLUMNS: usize = 500;
 /// 파일 선택창에 보여 줄 확장자
 pub fn extensions() -> Vec<&'static str> {
     [&TEXT_EXTENSIONS[..], &EXCEL_EXTENSIONS[..]].concat()
-}
-
-/// 사용자가 파일 선택창에서 고른 경로. 화면이 아무 경로나 읽게 하지 못하게 한다
-#[derive(Default)]
-pub struct PickedPaths(Mutex<HashSet<PathBuf>>);
-
-impl PickedPaths {
-    pub fn allow(&self, path: PathBuf) {
-        self.paths().insert(path);
-    }
-
-    fn check(&self, path: &Path) -> Result<(), String> {
-        if self.paths().contains(path) {
-            Ok(())
-        } else {
-            Err("파일 열기로 고른 파일만 읽을 수 있습니다. 파일을 다시 골라 주세요.".into())
-        }
-    }
-
-    fn paths(&self) -> std::sync::MutexGuard<'_, HashSet<PathBuf>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -91,7 +64,9 @@ pub fn read(
     options: &TableReadOptions,
 ) -> Result<TableRead, String> {
     let file = Path::new(path);
-    picked.check(file)?;
+    if !picked.contains(file) {
+        return Err("파일 열기로 고른 파일만 읽을 수 있습니다. 파일을 다시 골라 주세요.".into());
+    }
     let extension = file
         .extension()
         .and_then(|e| e.to_str())

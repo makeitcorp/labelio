@@ -1,13 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PrinterProfile, PrinterStatus } from "@/ipc/commands";
-import { parsePrinterForm, printWarnings } from "./checks";
+import { printWarnings } from "./checks";
 
 const printer: PrinterProfile = {
   id: "p",
   name: "예시",
-  driver: "zpl_tcp",
-  host: "192.0.2.10",
-  port: 9100,
+  language: "zpl",
+  transport: { kind: "tcp", host: "192.0.2.10", port: 9100 },
   dpi: 203,
 };
 const ready: PrinterStatus = {
@@ -40,18 +39,5 @@ describe("printWarnings", () => {
     expect(w).toHaveLength(3);
     expect(w[0]).toBe("용지 없음");
     expect(w[1]).toContain("104mm");
-  });
-});
-
-describe("parsePrinterForm", () => {
-  const form = { name: " 예시 ", host: " 192.0.2.10 ", port: "9100", dpi: 203 };
-  it("앞뒤 공백을 빼고 숫자로 바꾼다", () => {
-    expect(parsePrinterForm(form)).toEqual({ name: "예시", host: "192.0.2.10", port: 9100, dpi: 203 });
-  });
-  it("빠지거나 잘못된 값을 거절한다", () => {
-    expect(() => parsePrinterForm({ ...form, name: " " })).toThrow("이름");
-    expect(() => parsePrinterForm({ ...form, host: "" })).toThrow("호스트");
-    expect(() => parsePrinterForm({ ...form, host: "http://192.0.2.10" })).toThrow("주소만");
-    expect(() => parsePrinterForm({ ...form, port: "70000" })).toThrow("포트");
   });
 });
