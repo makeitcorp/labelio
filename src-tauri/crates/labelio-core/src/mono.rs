@@ -85,15 +85,21 @@ fn decode_luma(data_url: &str) -> Result<(u32, u32, Vec<u8>), String> {
     let luma = match info.color_type {
         png::ColorType::Grayscale => pixels,
         png::ColorType::GrayscaleAlpha => pixels
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|p| over_white(u32::from(p[0]) * 1000, p[1]))
             .collect(),
         png::ColorType::Rgb => pixels
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|p| over_white(weighted(p), 255))
             .collect(),
         png::ColorType::Rgba => pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|p| over_white(weighted(p), p[3]))
             .collect(),
         png::ColorType::Indexed => return Err("지원하지 않는 PNG 형식입니다.".into()),
