@@ -1,0 +1,230 @@
+name: release
+
+# 설치 파일과 latest.json을 초안 릴리스에 올린다.
+# 초안을 직접 공개해야 앱이 새 버전을 찾는다.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "릴리스를 만들려면 RELEASE 를 입력하세요"
+        required: true
+        type: string
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release_id: ${{ steps.draft.outputs.release_id }}
+      notes: ${{ steps.notes.outputs.notes }}
+    steps:
+      - name: 확인 문구 검사
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if [ "$CONFIRM" != "RELEASE" ]; then
+            echo "::error::confirm 칸에 RELEASE 를 입력해야 합니다."
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 버전 검사
+        id: version
+        run: |
+          npm_version=$(jq -r .version package.json)
+          tauri_version=$(jq -r .version src-tauri/tauri.conf.json)
+          cargo_version=$(sed -n '/^\[package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' src-tauri/Cargo.toml)
+          echo "package.json=$npm_version Cargo.toml=$cargo_version tauri.conf.json=$tauri_version"
+          if [ "$npm_version" != "$tauri_version" ] || [ "$npm_version" != "$cargo_version" ]; then
+            echo "::error::package.json, Cargo.toml, tauri.conf.json의 버전이 서로 다릅니다."
+            exit 1
+          fi
+          if ! [[ "$npm_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::버전은 1.2.3 모양이어야 합니다: $npm_version"
+            exit 1
+          fi
+          echo "version=$npm_version" >> "$GITHUB_OUTPUT"
+
+      - name: 업데이트 서명 키 검사
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::TAURI_SIGNING_PRIVATE_KEY secret이 없습니다."
+            exit 1
+          fi
+
+      - name: 릴리스 노트 (CHANGELOG.md의 이 버전 부분)
+        id: notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          notes=$(awk -v head="## [$VERSION]" '
+            index($0, head) == 1 { on = 1; next }
+            on && /^## / { exit }
+            on
+          ' CHANGELOG.md)
+          if [ -z "${notes//[[:space:]]/}" ]; then
+            echo "::error::CHANGELOG.md에 [$VERSION] 부분이 없습니다."
+            exit 1
+          fi
+          mark="NOTES_$(openssl rand -hex 8)"
+          { echo "notes<<$mark"; echo "$notes"; echo "$mark"; } >> "$GITHUB_OUTPUT"
+
+      # 빌드마다 초안을 따로 만들지 않게 여기서 하나만 만든다.
+      # 앞서 실패한 초안이 있으면 지금 커밋을 가리키게 고쳐 다시 쓴다.
+      - name: 초안 릴리스 준비
+        id: draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.version }}
+          NOTES: ${{ steps.notes.outputs.notes }}
+        run: |
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" | jq -s 'add // []')
+          if jq -e 'any(.[]; .tag_name == env.TAG and (.draft | not))' <<< "$releases" > /dev/null; then
+            echo "::error::$TAG 는 이미 공개한 버전입니다. 버전을 올려 주세요."
+            exit 1
+          fi
+          tags=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG")
+          if jq -e 'any(.[]; .ref == "refs/tags/" + env.TAG)' <<< "$tags" > /dev/null; then
+            echo "::error::$TAG 태그가 이미 있습니다. 태그는 초안을 공개할 때 만들어집니다."
+            exit 1
+          fi
+
+          body=$(jq -n '{
+            tag_name: env.TAG,
+            target_commitish: env.GITHUB_SHA,
+            name: ("라벨리오 " + env.TAG),
+            body: env.NOTES,
+            draft: true
+          }')
+          id=$(jq -r 'first(.[] | select(.tag_name == env.TAG) | .id) // empty' <<< "$releases")
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" --input - <<< "$body" > /dev/null
+          else
+            id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases" --input - <<< "$body" --jq .id)
+          fi
+          echo "release_id=$id" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: prepare
+    strategy:
+      # 빌드마다 같은 latest.json을 읽고 고쳐 쓰므로 동시에 돌리면 한쪽이 사라진다
+      max-parallel: 1
+      matrix:
+        include:
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          # 오래된 배포판에서도 돌게 낮은 glibc에서 빌드한다
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Linux 준비물
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      # 서명하는 빌드라 다른 워크플로가 남긴 캐시를 쓰지 않는다
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+
+      - run: npm ci
+
+      # 빈 값으로라도 환경변수가 있으면 Tauri가 서명을 시도하므로 있는 것만 넘긴다
+      - name: macOS 서명 준비
+        if: runner.os == 'macOS'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          ID: ${{ secrets.APPLE_ID }}
+          PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          pass() {
+            local mark="END_$(openssl rand -hex 8)"
+            { echo "$1<<$mark"; echo "$2"; echo "$mark"; } >> "$GITHUB_ENV"
+          }
+          if [ -z "$CERTIFICATE" ] || [ -z "$CERTIFICATE_PASSWORD" ]; then
+            echo "::warning::Apple 인증서가 없어 개발자 서명과 공증 없이 빌드합니다."
+            pass APPLE_SIGNING_IDENTITY "-"
+            exit 0
+          fi
+          pass APPLE_CERTIFICATE "$CERTIFICATE"
+          pass APPLE_CERTIFICATE_PASSWORD "$CERTIFICATE_PASSWORD"
+          if [ -z "$ID" ] || [ -z "$PASSWORD" ] || [ -z "$TEAM_ID" ]; then
+            echo "::warning::APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID가 모두 있지 않아 공증하지 않습니다."
+            exit 0
+          fi
+          pass APPLE_ID "$ID"
+          pass APPLE_PASSWORD "$PASSWORD"
+          pass APPLE_TEAM_ID "$TEAM_ID"
+
+      - name: 빌드해서 초안에 올리기
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # action-v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          releaseId: ${{ needs.prepare.outputs.release_id }}
+          releaseBody: ${{ needs.prepare.outputs.notes }}
+          releaseDraft: true
+          uploadUpdaterJson: true
+          args: --target ${{ matrix.target }}
+
+  check:
+    needs: [prepare, build]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - name: latest.json에 모든 운영체제가 있는지 검사
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ needs.prepare.outputs.release_id }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          asset=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets" \
+            --jq '.[] | select(.name == "latest.json") | .id')
+          gh api -H "Accept: application/octet-stream" \
+            "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > latest.json
+          jq '{version, platforms: (.platforms | map_values(.url))}' latest.json
+          jq -e '
+            .version == env.VERSION and
+            (["darwin-aarch64", "darwin-x86_64", "windows-x86_64", "linux-x86_64"]
+              - [.platforms | to_entries[] | select(.value.url != "" and .value.signature != "") | .key]
+              == [])
+          ' latest.json > /dev/null || {
+            echo "::error::latest.json에 빠진 운영체제가 있거나 버전이 다릅니다."
+            exit 1
+          }
+          echo "초안이 준비됐습니다. Releases에서 내용을 확인하고 공개하세요." >> "$GITHUB_STEP_SUMMARY"

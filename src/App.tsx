@@ -3,6 +3,7 @@ import { ConfirmProvider } from "./hooks/use-confirm";
 import { useShortcuts } from "./hooks/use-shortcuts";
 import { SidePanel, Toolbox, TopBar } from "./panels";
 import { PreviewPane } from "./preview";
+import { UpdateNotice } from "./update";
 
 export default function App() {
   useShortcuts();
@@ -26,6 +27,7 @@ export default function App() {
           </aside>
         </div>
       </div>
+      <UpdateNotice />
     </ConfirmProvider>
   );
 }

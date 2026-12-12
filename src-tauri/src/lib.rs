@@ -18,6 +18,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .setup(|app| {
+            #[cfg(desktop)]
+            {
+                app.handle().plugin(tauri_plugin_process::init())?;
+                // 개발 빌드가 릴리스 앱으로 바뀌지 않게 한다. 화면의 check()는 오류로 끝난다
+                if !cfg!(debug_assertions) {
+                    app.handle()
+                        .plugin(tauri_plugin_updater::Builder::new().build())?;
+                }
+            }
             let path = app.path().app_config_dir()?.join("printers.json");
             app.manage(Arc::new(ProfileStore::new(path)));
             app.manage(Arc::new(PickedPaths::default()));

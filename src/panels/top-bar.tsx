@@ -9,6 +9,7 @@ import { FileControls } from "@/file";
 import { dotsToMm } from "@/model/units";
 import { PrintControls } from "@/print";
 import { useDocStore } from "@/store/doc-store";
+import { UpdateMenu } from "@/update";
 import { IconButton } from "./icon-button";
 import { LabelSizeForm } from "./label-size-form";
 
@@ -113,6 +114,7 @@ export function TopBar() {
       <HistoryButtons />
       <div className="ml-auto flex min-w-0 items-center gap-2">
         <PrintControls />
+        <UpdateMenu />
       </div>
     </header>
   );

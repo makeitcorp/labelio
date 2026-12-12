@@ -344,7 +344,7 @@ export function BarcodeFields({ el, dpi }: FieldsProps<BarcodeElement>) {
   const { width } = visibleBounds({ ...el, rotation: 0 });
   // 형식에 안 맞는 값은 자리표시 크기라 폭을 보여 주면 실제 폭으로 오해한다
   const invalid = checkDoc(applyVars({ ...doc, elements: [el] }, previewVars ?? {})).some(
-    (issue) => (issue.kind as string) === "barcode-invalid",
+    (issue) => issue.kind === "barcode-invalid",
   );
 
   return (
