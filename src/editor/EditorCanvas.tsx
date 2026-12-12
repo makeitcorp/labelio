@@ -1,5 +1,6 @@
 import { Maximize, Minus, Plus } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -36,7 +37,7 @@ import { handlePoint, handlesFor, resizeElement, type Handle } from "./resize";
 import { activeGuides, snapLines, snapMove, type SnapLines } from "./snap";
 import { TextEditor } from "./TextEditor";
 import { useCanvasColors } from "./theme";
-import { fitView, toLabel, toScreen, zoomAt, type View } from "./view";
+import { clampView, fitView, toLabel, toScreen, zoomAt, type View } from "./view";
 
 // 화면 px 기준 거리
 const SNAP_PX = 6;
@@ -120,14 +121,24 @@ export function EditorCanvas() {
   }, [widthDots, heightDots]);
 
   useLayoutEffect(() => {
-    if (ready && autoFit.current) setView(fitView(area, doc.label));
+    if (!ready) return;
+    if (autoFit.current) setView(fitView(area, doc.label));
+    else setView((v) => clampView(v, area, doc.label));
     // doc.label은 크기가 같아도 새 객체일 수 있어 값으로 본다
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [area, ready, widthDots, heightDots]);
 
-  const zoomBy = (factor: number, at?: Point) => {
+  /** 사용자가 화면을 옮기거나 확대할 때는 전부 여기를 거쳐 라벨이 화면 밖으로 나가지 않게 한다 */
+  const moveView = useCallback((next: (v: View) => View) => {
+    const node = surface.current;
+    if (!node) return;
     autoFit.current = false;
-    setView((v) => zoomAt(v, at ?? { x: area.width / 2, y: area.height / 2 }, factor));
+    const size = { width: node.clientWidth, height: node.clientHeight };
+    setView((v) => clampView(next(v), size, useDocStore.getState().doc.label));
+  }, []);
+
+  const zoomBy = (factor: number, at?: Point) => {
+    moveView((v) => zoomAt(v, at ?? { x: area.width / 2, y: area.height / 2 }, factor));
   };
 
   const fit = () => {
@@ -145,18 +156,18 @@ export function EditorCanvas() {
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
-      autoFit.current = false;
       const unit = e.deltaMode === 1 ? 16 : 1;
       if (e.metaKey || e.ctrlKey) {
         // 마우스 휠 한 칸(약 100)이 너무 크게 뛰지 않게 자른다
         const delta = Math.max(-60, Math.min(60, e.deltaY * unit));
-        setView((v) => zoomAt(v, local(e), Math.exp(-delta * 0.005)));
+        const at = local(e);
+        moveView((v) => zoomAt(v, at, Math.exp(-delta * 0.005)));
       } else {
         // Shift+휠은 macOS만 deltaX로 바꿔 준다
         const sideways = e.shiftKey && e.deltaX === 0;
         const dx = (sideways ? e.deltaY : e.deltaX) * unit;
         const dy = (sideways ? 0 : e.deltaY) * unit;
-        setView((v) => ({ ...v, x: v.x - dx, y: v.y - dy }));
+        moveView((v) => ({ ...v, x: v.x - dx, y: v.y - dy }));
       }
     };
     // macOS 웹뷰의 두 손가락 확대는 휠이 아니라 gesture 이벤트로 온다
@@ -170,8 +181,8 @@ export function EditorCanvas() {
       const g = e as Event & { scale: number; clientX: number; clientY: number };
       const factor = g.scale / lastScale;
       lastScale = g.scale;
-      autoFit.current = false;
-      setView((v) => zoomAt(v, local(g), factor));
+      const at = local(g);
+      moveView((v) => zoomAt(v, at, factor));
     };
     node.addEventListener("wheel", onWheel, { passive: false });
     node.addEventListener("gesturestart", onGestureStart);
@@ -181,7 +192,7 @@ export function EditorCanvas() {
       node.removeEventListener("gesturestart", onGestureStart);
       node.removeEventListener("gesturechange", onGestureChange);
     };
-  }, []);
+  }, [moveView]);
 
   useEffect(() => {
     const setSpace = (e: KeyboardEvent, down: boolean) => {
@@ -322,8 +333,11 @@ export function EditorCanvas() {
     const store = useDocStore.getState();
 
     if (s.kind === "pan") {
-      autoFit.current = false;
-      setView({ ...s.view, x: s.view.x + at.x - s.from.x, y: s.view.y + at.y - s.from.y });
+      moveView(() => ({
+        ...s.view,
+        x: s.view.x + at.x - s.from.x,
+        y: s.view.y + at.y - s.from.y,
+      }));
       return;
     }
 

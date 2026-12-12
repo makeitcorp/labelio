@@ -5,7 +5,7 @@ import { elementBounds, groupOrigin, hitTest, linePolygon, localSize } from "./g
 import { darkRuns, qrMatrix } from "./qr";
 import { handlesFor, resizeElement } from "./resize";
 import { activeGuides, snapLines, snapMove } from "./snap";
-import { fitView, toLabel, toScreen, zoomAt } from "./view";
+import { clampView, fitView, toLabel, toScreen, zoomAt } from "./view";
 
 const rect = (patch: Partial<RectElement> = {}) =>
   ({ ...newElement("rect", 10, 20), width: 100, height: 40, ...patch }) as RectElement;
@@ -186,5 +186,44 @@ describe("화면 좌표", () => {
     const after = toLabel(zoomAt(view, at, 1.7), at);
     expect(after.x).toBeCloseTo(before.x);
     expect(after.y).toBeCloseTo(before.y);
+  });
+});
+
+describe("clampView", () => {
+  const area = { width: 800, height: 600 };
+  const label = { widthDots: 480, heightDots: 320, dpi: 203 };
+
+  it("라벨이 영역보다 작으면 전체가 영역 안에 머문다", () => {
+    expect(clampView({ scale: 1, x: -999, y: 999 }, area, label)).toEqual({ scale: 1, x: 8, y: 272 });
+  });
+
+  it("라벨이 영역보다 크면 가장자리가 여백까지만 들어온다", () => {
+    expect(clampView({ scale: 4, x: 999, y: 999 }, area, label)).toEqual({ scale: 4, x: 96, y: 72 });
+    const far = clampView({ scale: 4, x: -9999, y: -9999 }, area, label);
+    expect(far.x + 480 * 4).toBe(800 - 96);
+    expect(far.y + 320 * 4).toBe(600 - 72);
+  });
+
+  it("축마다 따로 제한한다", () => {
+    const wide = { widthDots: 1000, heightDots: 100, dpi: 203 };
+    expect(clampView({ scale: 1, x: 999, y: -999 }, area, wide)).toEqual({ scale: 1, x: 96, y: 8 });
+  });
+
+  it("범위 안이면 같은 객체를 돌려주고, 맞춤 결과는 건드리지 않는다", () => {
+    const inside = { scale: 4, x: -300, y: -200 };
+    expect(clampView(inside, area, label)).toBe(inside);
+    const fitted = fitView(area, label);
+    expect(clampView(fitted, area, label)).toBe(fitted);
+  });
+
+  it("영역과 크기가 같아지는 배율 앞뒤로 위치가 튀지 않는다", () => {
+    const at = (scale: number) => clampView({ scale, x: 999, y: 0 }, area, label).x;
+    const same = area.width / label.widthDots;
+    expect(Math.abs(at(same * 1.001) - at(same * 0.999))).toBeLessThan(2);
+  });
+
+  it("영역이 줄어들면 다시 안으로 들어온다", () => {
+    const v = { scale: 1, x: 312, y: 272 };
+    expect(clampView(v, { width: 500, height: 340 }, label)).toEqual({ scale: 1, x: 12, y: 12 });
   });
 });
