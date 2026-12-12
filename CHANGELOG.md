@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
+First release. Not tested on a real printer yet.
+
 ### Added
 
 - Closing the window with unsaved changes now asks whether to save first
