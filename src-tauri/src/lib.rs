@@ -1,6 +1,7 @@
 mod commands;
 mod fonts;
-mod mono;
+#[cfg(target_os = "macos")]
+mod menu;
 mod picked;
 mod printer;
 mod table;
@@ -8,12 +9,18 @@ mod table;
 use std::sync::Arc;
 
 use picked::PickedFiles;
-use printer::{profile::ProfileStore, registry::Registry};
+use printer::store::ProfileStore;
 use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .menu(menu::build)
+        .on_menu_event(|app, event| menu::on_event(app, event.id().as_ref()));
+
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -29,7 +36,7 @@ pub fn run() {
             }
             let path = app.path().app_config_dir()?.join("printers.json");
             app.manage(Arc::new(ProfileStore::new(path)));
-            app.manage(Arc::new(Registry::default()));
+            app.manage(Arc::new(printer::registry()));
             app.manage(Arc::new(PickedFiles::default()));
             Ok(())
         })

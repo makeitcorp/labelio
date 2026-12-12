@@ -1,277 +1,142 @@
-//! 프린터 한 대 = 언어 x 연결 x 설정.
-//! 새 언어는 `language/`, 새 연결은 `transport/`에 파일을 하나 더하고 `registry.rs`에 등록한다.
+//! 이 컴퓨터에서 쓰는 프린터: 소켓과 파일 연결, 등록한 프린터 저장.
+//! 언어와 그 밖의 공통 부분은 `labelio-core`에 있다.
 
-mod fields;
-pub mod language;
-pub mod profile;
-pub mod registry;
+pub mod store;
 mod transport;
 
-use std::sync::Arc;
+use labelio_core::{language, registry::Registry};
 
-use serde::Serialize;
-
-use crate::mono::MonoBitmap;
-use fields::normalize;
-use language::{Language, PrintSettings, send_message};
-use profile::PrinterProfile;
-use registry::Registry;
-use transport::Transport;
-
-/// 언어가 알 수 없는 칸은 없음
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PrinterStatus {
-    pub online: bool,
-    pub ready: bool,
-    pub paused: Option<bool>,
-    pub paper_out: Option<bool>,
-    pub ribbon_out: Option<bool>,
-    pub head_open: Option<bool>,
-    pub label_width_dots: Option<u32>,
-    pub label_length_dots: Option<u32>,
-    pub message: String,
-}
-
-impl PrinterStatus {
-    fn offline(message: String) -> Self {
-        Self {
-            message,
-            ..Default::default()
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PrintResult {
-    /// 보낸 라벨 장수 (장마다 copies를 더한 값)
-    pub sent: u32,
-}
-
-/// 같은 그림을 몇 장 찍을지
-#[derive(Debug, Clone)]
-pub struct PrintJob {
-    pub bitmap: Arc<MonoBitmap>,
-    pub copies: u32,
-}
-
-/// 프로필대로 언어와 연결을 묶은 것. 모두 끝날 때까지 막으므로 UI 스레드 밖에서 부른다
-pub struct Printer<'a> {
-    language: &'a dyn Language,
-    transport: Box<dyn Transport>,
-    bidirectional: bool,
-    settings: PrintSettings,
-}
-
-impl<'a> Printer<'a> {
-    /// 프로필 파일은 사람이 고칠 수도 있어 저장할 때 한 검사를 다시 한다
-    pub fn new(registry: &'a Registry, profile: PrinterProfile) -> Result<Self, String> {
-        let language = registry.language(&profile.language)?;
-        let kind = registry.transport(&profile.transport.kind)?;
-        let values = normalize(&kind.fields(), profile.transport.values)?;
-        let media = profile.media.unwrap_or_default();
-        language.capabilities().check_media(&media)?;
-        Ok(Self {
-            language,
-            transport: kind.create(&values)?,
-            bidirectional: kind.bidirectional(),
-            settings: PrintSettings {
-                dpi: profile.dpi,
-                media,
-                options: normalize(&language.options(), profile.options.unwrap_or_default())?,
-            },
-        })
-    }
-
-    /// 연결이 안 되는 것도 정상 결과다 (`online: false`와 설명)
-    pub fn status(&self) -> Result<PrinterStatus, String> {
-        if !self.language.capabilities().status || !self.bidirectional {
-            return Err("이 프린터는 상태를 조회할 수 없습니다.".into());
-        }
-        Ok(match self.transport.open() {
-            Ok(mut conn) => self.language.status(&mut *conn),
-            Err(message) => PrinterStatus::offline(message),
-        })
-    }
-
-    /// 순서대로, 장마다 정해진 장수만큼 인쇄한다
-    pub fn print(&self, jobs: &[PrintJob]) -> Result<(), String> {
-        let jobs = expand(self.language, jobs);
-        let total = jobs.len();
-        let mut conn = (self.transport.open())
-            .map_err(|e| format!("{e} {total}장 중 1번째 장부터 보내지 못했습니다."))?;
-        self.language.print(&mut *conn, &jobs, &self.settings)?;
-        conn.close().map_err(|e| send_message(&e, total, total))
-    }
-
-    pub fn export(&self, jobs: &[PrintJob]) -> Result<(Vec<u8>, &'static str), String> {
-        export(self.language, jobs, &self.settings)
-    }
-}
-
-/// 인쇄할 때와 같은 명령과 그 파일의 확장자
-pub fn export(
-    language: &dyn Language,
-    jobs: &[PrintJob],
-    settings: &PrintSettings,
-) -> Result<(Vec<u8>, &'static str), String> {
-    language
-        .encode(&expand(language, jobs), settings)
-        .zip(language.capabilities().export_extension)
-        .ok_or_else(|| {
-            format!(
-                "{} 프린터의 명령은 파일로 저장할 수 없습니다.",
-                language.name()
-            )
-        })
-}
-
-/// 장수 명령이 없는 언어에는 같은 장을 그만큼 늘어놓는다
-fn expand(language: &dyn Language, jobs: &[PrintJob]) -> Vec<PrintJob> {
-    if language.capabilities().copies {
-        return jobs.to_vec();
-    }
-    jobs.iter()
-        .flat_map(|job| {
-            let one = PrintJob {
-                copies: 1,
-                ..job.clone()
-            };
-            std::iter::repeat_n(one, job.copies as usize)
-        })
-        .collect()
+pub fn registry() -> Registry {
+    Registry::new(language::builtin(), transport::builtin())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{collections::HashSet, sync::Arc};
+
+    use labelio_core::{
+        mono::MonoBitmap,
+        printer::{PrintJob, Printer},
+        profile::PrinterProfile,
+    };
     use serde_json::{Value, json};
 
     use super::*;
-    use language::Capabilities;
-    use transport::{Connection, memory::Memory, read_until};
 
-    pub fn job(width: u32, height: u32, data: &[u8], copies: u32) -> PrintJob {
-        PrintJob {
-            bitmap: Arc::new(MonoBitmap {
-                width,
-                height,
-                data: data.to_vec(),
-            }),
-            copies,
-        }
+    fn profile(value: Value) -> PrinterProfile {
+        serde_json::from_value(value).unwrap()
     }
 
-    /// 장마다 응답을 확인해야 하고 장수 명령이 없는 프린터
-    struct Chatty;
-
-    impl Language for Chatty {
-        fn id(&self) -> &'static str {
-            "chatty"
-        }
-
-        fn name(&self) -> &'static str {
-            "대화형"
-        }
-
-        fn capabilities(&self) -> Capabilities {
-            Capabilities {
-                dpi: &[203],
-                status: false,
-                copies: false,
-                media_kinds: &[],
-                gap_length: false,
-                density: None,
-                speed: None,
-                export_extension: None,
-                experimental: true,
-            }
-        }
-
-        fn print(
-            &self,
-            conn: &mut dyn Connection,
-            jobs: &[PrintJob],
-            _: &PrintSettings,
-        ) -> Result<(), String> {
-            for (i, job) in jobs.iter().enumerate() {
-                assert_eq!(job.copies, 1);
-                let wait = std::time::Duration::from_secs(1);
-                conn.write_all(&job.bitmap.data)
-                    .and_then(|()| conn.write_all(b"?"))
-                    .and_then(|()| read_until(conn, wait, |b| b.ends_with(b"ok")))
-                    .map_err(|e| send_message(&e, i + 1, jobs.len()))?;
-            }
-            Ok(())
-        }
-    }
-
-    fn profile(language: &str, transport: Value) -> PrinterProfile {
-        serde_json::from_value(json!({
-            "id": "x", "name": "이름", "language": language,
-            "transport": transport, "dpi": 203
+    fn to_file(path: &str) -> PrinterProfile {
+        profile(json!({
+            "id": "x", "name": "이름", "language": "zpl", "dpi": 203,
+            "transport": { "kind": "file", "path": path }
         }))
-        .unwrap()
     }
 
-    fn memory(language: &str) -> PrinterProfile {
-        profile(language, json!({ "kind": "memory" }))
-    }
-
-    #[test]
-    fn repeats_pages_when_language_has_no_copies() {
-        let printer = Memory::default().reply(b"?", b"ok");
-        let registry = Registry::with(Chatty, printer.clone());
-        let jobs = [job(8, 1, b"a", 3), job(8, 1, b"b", 1)];
-        Printer::new(&registry, memory("chatty"))
-            .unwrap()
-            .print(&jobs)
-            .unwrap();
-        assert_eq!(printer.written(), b"a?a?a?b?");
-        assert!(printer.closed());
+    fn jobs() -> [PrintJob; 1] {
+        let bitmap = MonoBitmap {
+            width: 8,
+            height: 1,
+            data: vec![0xF0],
+        };
+        [PrintJob {
+            bitmap: Arc::new(bitmap),
+            copies: 2,
+        }]
     }
 
     #[test]
-    fn interactive_language_reports_silent_printer() {
-        let registry = Registry::with(Chatty, Memory::default());
-        let printer = Printer::new(&registry, memory("chatty")).unwrap();
-        let error = printer.print(&[job(8, 1, b"a", 2)]).unwrap_err();
-        assert!(error.contains("2장 중 1번째 장"), "{error}");
+    fn transports_match_frontend_contract() {
+        let list = serde_json::to_value(registry().describe()).unwrap();
+        let tcp = &list["transports"][0];
+        assert_eq!(tcp["bidirectional"], true);
+        assert_eq!(
+            tcp["fields"],
+            json!([
+                { "key": "host", "label": "주소", "kind": "text", "required": true,
+                  "default": null, "placeholder": "192.0.2.10",
+                  "min": null, "max": null, "choices": [] },
+                { "key": "port", "label": "포트", "kind": "number", "required": true,
+                  "default": 9100, "placeholder": null,
+                  "min": 1, "max": 65535, "choices": [] }
+            ])
+        );
+        let file = &list["transports"][1];
+        assert_eq!(
+            (&file["id"], &file["bidirectional"]),
+            (&json!("file"), &json!(false))
+        );
+        assert_eq!(file["fields"][0]["kind"], "file");
     }
 
     #[test]
-    fn rejects_requests_beyond_capabilities() {
-        let device = Memory::default();
-        let registry = Registry::with(Chatty, device.clone());
-        let printer = Printer::new(&registry, memory("chatty")).unwrap();
-        assert!(printer.status().is_err());
-        assert!(printer.export(&[job(8, 1, b"a", 1)]).is_err());
+    fn every_transport_is_consistent() {
+        let transports = transport::builtin();
+        let ids: HashSet<_> = transports.iter().map(|t| t.id()).collect();
+        assert_eq!(ids.len(), transports.len());
+        for transport in &transports {
+            // 프로필에서 kind는 연결 방식 자신의 자리다
+            assert!(transport.fields().iter().all(|f| f.key != "kind"));
+        }
+    }
 
-        let mut dark = memory("chatty");
-        dark.media = Some(language::MediaOptions {
-            density: Some(1),
-            ..Default::default()
+    #[test]
+    fn check_cleans_and_rejects() {
+        let registry = registry();
+        let good = json!({
+            "id": "", "name": " 이름 ", "language": "tspl", "dpi": 203,
+            "transport": { "kind": "tcp", "host": " 192.0.2.10 " },
+            "media": { "kind": null }, "options": {}
         });
-        assert!(Printer::new(&registry, dark).is_err());
+        let checked = registry.check(profile(good.clone())).unwrap();
+        assert_eq!(
+            serde_json::to_value(checked).unwrap(),
+            json!({
+                "id": "", "name": "이름", "language": "tspl", "dpi": 203,
+                "transport": { "kind": "tcp", "host": "192.0.2.10", "port": 9100 }
+            })
+        );
 
-        // 언어는 상태를 알지만 연결이 응답을 못 읽는 경우
-        let to_file = profile("zpl", json!({ "kind": "file", "path": "/없는 폴더/a.zpl" }));
-        let printer = Printer::new(&registry, to_file).unwrap();
-        assert!(printer.status().is_err());
-        assert!(printer.print(&[job(8, 1, b"a", 1)]).is_err());
-        assert!(device.written().is_empty());
+        for (key, value) in [
+            ("name", json!("  ")),
+            ("language", json!("없음")),
+            ("dpi", json!(1)),
+            ("transport", json!({ "kind": "없음" })),
+            ("transport", json!({ "kind": "tcp", "host": "" })),
+            ("transport", json!({ "kind": "tcp", "host": "http://a" })),
+            (
+                "transport",
+                json!({ "kind": "tcp", "host": "a", "port": 0 }),
+            ),
+            (
+                "transport",
+                json!({ "kind": "tcp", "host": "a", "path": "/x" }),
+            ),
+            ("media", json!({ "density": 99 })),
+            ("options", json!({ "direction": "2" })),
+        ] {
+            let mut bad = good.clone();
+            bad[key] = value;
+            assert!(registry.check(profile(bad.clone())).is_err(), "{bad}");
+        }
     }
 
     #[test]
-    fn unreachable_printer_is_offline_not_error() {
-        let registry = Registry::with(Chatty, Memory::default().refuse());
-        let printer = Printer::new(&registry, memory("zpl")).unwrap();
-        let status = printer.status().unwrap();
-        assert!(!status.online);
-        assert_eq!(status.message, "연결하지 못했습니다.");
-        assert_eq!(status.paper_out, None);
-        let error = printer.print(&[job(8, 1, b"a", 1)]).unwrap_err();
-        assert!(error.contains("1장 중 1번째 장부터"), "{error}");
+    fn finds_output_files() {
+        let registry = registry();
+        let mut profile = to_file("/tmp/a.zpl");
+        assert_eq!(registry.output_files(&profile).unwrap(), ["/tmp/a.zpl"]);
+        profile.transport.kind = "tcp".into();
+        assert!(registry.output_files(&profile).unwrap().is_empty());
+    }
+
+    #[test]
+    fn file_has_no_status_and_reports_bad_path() {
+        let registry = registry();
+        let printer = Printer::new(&registry, to_file("/없는 폴더/a.zpl")).unwrap();
+        assert!(printer.status().is_err());
+        assert!(printer.print(&jobs()).is_err());
     }
 
     #[test]
@@ -279,15 +144,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("label.zpl");
         std::fs::write(&path, vec![b'x'; 1000]).unwrap();
-        let registry = Registry::default();
-        let profile = profile(
-            "zpl",
-            json!({ "kind": "file", "path": path.to_str().unwrap() }),
-        );
-        let printer = Printer::new(&registry, profile).unwrap();
-        let jobs = [job(8, 1, &[0xF0], 2)];
-        printer.print(&jobs).unwrap();
-        let (bytes, extension) = printer.export(&jobs).unwrap();
+        let registry = registry();
+        let printer = Printer::new(&registry, to_file(path.to_str().unwrap())).unwrap();
+        printer.print(&jobs()).unwrap();
+        let (bytes, extension) = printer.export(&jobs()).unwrap();
         assert_eq!(extension, "zpl");
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
     }

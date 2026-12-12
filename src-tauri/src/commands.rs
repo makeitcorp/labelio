@@ -6,20 +6,21 @@ use std::{
 };
 
 use base64::{Engine, prelude::BASE64_STANDARD};
+use labelio_core::{
+    language::PrintSettings,
+    mono::{MonoOptions, png_data_url_to_mono},
+    printer::{PrintJob, Printer, PrinterStatus, export},
+    profile::PrinterProfile,
+    registry::{DriverList, Registry},
+};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::{
     fonts,
-    mono::{MonoOptions, png_data_url_to_mono},
     picked::{PickedFiles, PickedPaths},
-    printer::{
-        PrintJob, PrintResult, Printer, PrinterStatus, export,
-        language::PrintSettings,
-        profile::{PrinterProfile, ProfileStore},
-        registry::{DriverList, Registry},
-    },
+    printer::store::ProfileStore,
     table::{self, TableRead, TableReadOptions},
 };
 
@@ -65,6 +66,13 @@ pub struct ExportedCommands {
     /// 글자가 아닌 바이트가 섞일 수 있다
     base64: String,
     extension: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintResult {
+    /// 보낸 라벨 장수 (장마다 copies를 더한 값)
+    pub sent: u32,
 }
 
 /// 변환, 파일, 네트워크 작업이 화면을 멈추지 않게 따로 돌린다
@@ -312,15 +320,22 @@ fn prepare_pages(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mono::tests::{PLAIN, png_url};
+    use crate::printer::registry;
+    use labelio_core::mono::MonoBitmap;
+
+    const PLAIN: MonoOptions = MonoOptions {
+        threshold: 128,
+        dither: false,
+    };
 
     fn label() -> String {
-        png_url(
-            8,
-            1,
-            png::ColorType::Grayscale,
-            &[0, 0, 0, 0, 255, 255, 255, 255],
-        )
+        MonoBitmap {
+            width: 8,
+            height: 1,
+            data: vec![0xF0],
+        }
+        .to_png_data_url()
+        .unwrap()
     }
 
     #[test]
@@ -396,7 +411,7 @@ mod tests {
     #[test]
     fn exports_for_a_printer_or_a_language() {
         let (_dir, store) = store();
-        let drivers = Registry::default();
+        let drivers = registry();
         let tcp = serde_json::json!({ "kind": "tcp", "host": "192.0.2.10" });
         let saved = save(
             &store,
@@ -441,7 +456,7 @@ mod tests {
     #[test]
     fn saves_only_picked_output_files() {
         let (_dir, store) = store();
-        let drivers = Registry::default();
+        let drivers = registry();
         let picked = PickedPaths::default();
         let to = |path: &str| profile("zpl", serde_json::json!({ "kind": "file", "path": path }));
         assert!(save(&store, &drivers, &picked, to("/tmp/a.prn")).is_err());

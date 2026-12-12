@@ -1,26 +1,17 @@
-//! 쓸 수 있는 언어와 연결의 목록. 새 기종은 여기에 한 줄 더한다.
+//! 쓸 수 있는 언어와 연결의 목록. 연결은 실행 환경마다 달라 만들 때 받는다.
 
 use serde::Serialize;
 
-use super::{
+use crate::{
     fields::{FieldDef, FieldKind, normalize, text},
-    language::{Capabilities, Language, tspl::Tspl, zpl::Zpl},
+    language::{Capabilities, Language},
     profile::PrinterProfile,
-    transport::{TransportKind, file::ToFile, tcp::Tcp},
+    transport::TransportKind,
 };
 
 pub struct Registry {
     languages: Vec<Box<dyn Language>>,
     transports: Vec<Box<dyn TransportKind>>,
-}
-
-impl Default for Registry {
-    fn default() -> Self {
-        Self {
-            languages: vec![Box::new(Zpl), Box::new(Tspl)],
-            transports: vec![Box::new(Tcp), Box::new(ToFile)],
-        }
-    }
 }
 
 #[derive(Debug, Serialize)]
@@ -46,6 +37,13 @@ struct TransportInfo {
 }
 
 impl Registry {
+    pub fn new(languages: Vec<Box<dyn Language>>, transports: Vec<Box<dyn TransportKind>>) -> Self {
+        Self {
+            languages,
+            transports,
+        }
+    }
+
     pub fn describe(&self) -> DriverList {
         DriverList {
             languages: self
@@ -115,34 +113,21 @@ impl Registry {
             .filter_map(|f| text(&profile.transport.values, f.key))
             .collect())
     }
-
-    #[cfg(test)]
-    pub fn with(
-        language: impl Language + 'static,
-        transport: impl TransportKind + 'static,
-    ) -> Self {
-        let mut registry = Self::default();
-        registry.languages.push(Box::new(language));
-        registry.transports.push(Box::new(transport));
-        registry
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     use super::*;
-
-    fn profile(value: Value) -> PrinterProfile {
-        serde_json::from_value(value).unwrap()
-    }
+    use crate::{language, printer::tests::job};
 
     #[test]
     fn describe_matches_frontend_contract() {
-        let list = serde_json::to_value(Registry::default().describe()).unwrap();
+        let list = serde_json::to_value(Registry::new(language::builtin(), Vec::new()).describe())
+            .unwrap();
         assert_eq!(
             list["languages"][0],
             json!({
@@ -162,45 +147,23 @@ mod tests {
         assert_eq!(tspl["capabilities"]["experimental"], true);
         assert_eq!(tspl["options"][0]["kind"], "select");
         assert_eq!(tspl["options"][0]["choices"][1]["value"], "1");
-
-        let tcp = &list["transports"][0];
-        assert_eq!(tcp["bidirectional"], true);
-        assert_eq!(
-            tcp["fields"],
-            json!([
-                { "key": "host", "label": "주소", "kind": "text", "required": true,
-                  "default": null, "placeholder": "192.0.2.10",
-                  "min": null, "max": null, "choices": [] },
-                { "key": "port", "label": "포트", "kind": "number", "required": true,
-                  "default": 9100, "placeholder": null,
-                  "min": 1, "max": 65535, "choices": [] }
-            ])
-        );
-        let file = &list["transports"][1];
-        assert_eq!(
-            (&file["id"], &file["bidirectional"]),
-            (&json!("file"), &json!(false))
-        );
-        assert_eq!(file["fields"][0]["kind"], "file");
     }
 
-    /// 새로 등록한 언어·연결이 화면과 어긋나지 않는지 전부 훑는다
+    /// 새로 등록한 언어가 화면과 어긋나지 않는지 전부 훑는다
     #[test]
-    fn every_driver_is_consistent() {
-        let registry = Registry::default();
-        let ids: HashSet<_> = registry.languages.iter().map(|l| l.id()).collect();
-        assert_eq!(ids.len(), registry.languages.len());
-        let ids: HashSet<_> = registry.transports.iter().map(|t| t.id()).collect();
-        assert_eq!(ids.len(), registry.transports.len());
+    fn every_language_is_consistent() {
+        let languages = language::builtin();
+        let ids: HashSet<_> = languages.iter().map(|l| l.id()).collect();
+        assert_eq!(ids.len(), languages.len());
 
-        for language in &registry.languages {
+        for language in &languages {
             let capabilities = language.capabilities();
             assert!(!capabilities.dpi.is_empty());
-            let settings = super::super::language::PrintSettings {
+            let settings = language::PrintSettings {
                 dpi: capabilities.dpi[0],
                 ..Default::default()
             };
-            let encoded = language.encode(&[super::super::tests::job(8, 1, &[1], 1)], &settings);
+            let encoded = language.encode(&[job(8, 1, &[1], 1)], &settings);
             assert_eq!(
                 encoded.is_some(),
                 capabilities.export_extension.is_some(),
@@ -208,65 +171,5 @@ mod tests {
                 language.id()
             );
         }
-        for transport in &registry.transports {
-            // 프로필에서 kind는 연결 방식 자신의 자리다
-            assert!(transport.fields().iter().all(|f| f.key != "kind"));
-        }
-    }
-
-    #[test]
-    fn check_cleans_and_rejects() {
-        let registry = Registry::default();
-        let good = json!({
-            "id": "", "name": " 이름 ", "language": "tspl", "dpi": 203,
-            "transport": { "kind": "tcp", "host": " 192.0.2.10 " },
-            "media": { "kind": null }, "options": {}
-        });
-        let checked = registry.check(profile(good.clone())).unwrap();
-        assert_eq!(
-            serde_json::to_value(checked).unwrap(),
-            json!({
-                "id": "", "name": "이름", "language": "tspl", "dpi": 203,
-                "transport": { "kind": "tcp", "host": "192.0.2.10", "port": 9100 }
-            })
-        );
-
-        for (key, value) in [
-            ("name", json!("  ")),
-            ("language", json!("없음")),
-            ("dpi", json!(1)),
-            ("transport", json!({ "kind": "없음" })),
-            ("transport", json!({ "kind": "tcp", "host": "" })),
-            ("transport", json!({ "kind": "tcp", "host": "http://a" })),
-            (
-                "transport",
-                json!({ "kind": "tcp", "host": "a", "port": 0 }),
-            ),
-            (
-                "transport",
-                json!({ "kind": "tcp", "host": "a", "path": "/x" }),
-            ),
-            ("media", json!({ "density": 99 })),
-            ("options", json!({ "direction": "2" })),
-        ] {
-            let mut bad = good.clone();
-            bad[key] = value;
-            assert!(registry.check(profile(bad.clone())).is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn finds_output_files() {
-        let registry = Registry::default();
-        let mut value = json!({
-            "id": "", "name": "이름", "language": "zpl", "dpi": 203,
-            "transport": { "kind": "file", "path": "/tmp/a.zpl" }
-        });
-        assert_eq!(
-            registry.output_files(&profile(value.clone())).unwrap(),
-            ["/tmp/a.zpl"]
-        );
-        value["transport"] = json!({ "kind": "tcp", "host": "a" });
-        assert!(registry.output_files(&profile(value)).unwrap().is_empty());
     }
 }

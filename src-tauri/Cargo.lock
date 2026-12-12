@@ -2114,7 +2114,7 @@ dependencies = [
  "csv",
  "encoding_rs",
  "fontdb",
- "png",
+ "labelio-core",
  "rust_xlsxwriter",
  "serde",
  "serde_json",
@@ -2127,6 +2127,16 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "uuid",
+]
+
+[[package]]
+name = "labelio-core"
+version = "0.0.0"
+dependencies = [
+ "base64 0.23.1",
+ "png",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

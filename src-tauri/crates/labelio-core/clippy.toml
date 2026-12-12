@@ -1,0 +1,8 @@
+# 웹(wasm32)에서 컴파일은 되지만 부르면 죽거나 항상 실패하는 것들. 운영체제 일은 src-tauri에서 한다
+disallowed-types = [
+  "std::fs::File",
+  "std::net::TcpStream",
+  "std::time::Instant",
+  "std::time::SystemTime",
+]
+disallowed-methods = ["std::thread::sleep", "std::thread::spawn"]

@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { readTable, type TableRead } from "@/ipc/commands";
+import type { TableRead } from "@/ipc/commands";
 import { MAX_PRINT_ROWS, type DataTable } from "@/model/data";
 import { newDoc, newElement } from "@/model/defaults";
 import type { LabelDoc } from "@/model/types";
+import { platform } from "@/platform";
 import { useDataStore } from "@/store/data-store";
 import { parseIntIn } from "./int";
 import { parsePaste } from "./paste";
@@ -21,7 +22,11 @@ import {
   uniqueColumns,
 } from "./table";
 
-vi.mock("@/ipc/commands", () => ({ readTable: vi.fn() }));
+vi.mock("@/platform", async () => {
+  const { memoryPlatform } = await import("@/platform/memory");
+  return { platform: memoryPlatform() };
+});
+const readTable = vi.spyOn(platform, "readTable");
 
 describe("parsePaste", () => {
   const rows = (text: string, vars: string[], header?: boolean) =>
@@ -215,7 +220,7 @@ describe("표 바꾸기", () => {
   beforeEach(() => replaceTable(null));
 
   it("읽은 파일을 표로 쓰고 설정을 기억한다", async () => {
-    vi.mocked(readTable).mockResolvedValueOnce(read({}));
+    readTable.mockResolvedValueOnce(read({}));
     await loadFile("/tmp/a.csv", { encoding: "utf-8" });
     expect(useDataStore.getState().table).toMatchObject({ path: "/tmp/a.csv", rows: [["홍"]] });
     expect(useSourceStore.getState()).toMatchObject({
@@ -227,7 +232,7 @@ describe("표 바꾸기", () => {
   it("늦게 온 옛 결과와 옛 오류는 버린다", async () => {
     let finish!: (r: TableRead) => void;
     let fail!: (e: string) => void;
-    vi.mocked(readTable)
+    readTable
       .mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
       .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
       .mockResolvedValueOnce(read({ rows: [["새것"]] }));
@@ -241,7 +246,7 @@ describe("표 바꾸기", () => {
   });
 
   it("다시 읽기에 실패하면 지금 표와 설정을 지킨다", async () => {
-    vi.mocked(readTable).mockResolvedValueOnce(read({})).mockRejectedValueOnce("깨짐");
+    readTable.mockResolvedValueOnce(read({})).mockRejectedValueOnce("깨짐");
     await loadFile("/tmp/a.csv", {});
     await expect(loadFile("/tmp/a.csv", { skipRows: 9 })).rejects.toBe("깨짐");
     expect(useDataStore.getState().table?.rows).toEqual([["홍"]]);

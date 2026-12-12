@@ -4,21 +4,24 @@ English | [한국어](adding-a-printer.ko.md)
 
 In labelio, a printer is **a language x a connection x settings**. The three parts do not know about each other, so supporting a new printer usually means writing one file and registering it.
 
-| Part | What it knows | Folder (`src-tauri/src/printer/`) |
+| Part | What it knows | Where (under `src-tauri/`) |
 |---|---|---|
-| Language | How to turn a bitmap into commands, how to ask for status | `language/` |
-| Connection | How to move bytes to and from the printer | `transport/` |
+| Language | How to turn a bitmap into commands, how to ask for status | `crates/labelio-core/src/language/` |
+| Connection | How to move bytes to and from the printer | `src/printer/transport/` |
 | Settings | Resolution, media type, darkness, speed | stored in the printer profile |
 
-The app draws the label, converts it to a 1-bit bitmap and hands that bitmap to the language. Do not use the printer's own fonts, barcode or QR commands: the preview must match the print.
+The app draws the label, converts it to a 1-bit bitmap and hands that bitmap to the language. The `labelio-core` crate also has to compile for the web (wasm32), so it must not touch the network, files, threads or the system clock. Connections need those things, so they live in the app and only their traits are in `labelio-core`. Each trait below is in the core crate: `Language` in `language/mod.rs`, the connection traits in `transport/mod.rs`.
+
+Do not use the printer's own fonts, barcode or QR commands: the preview must match the print.
 
 Many printers already speak ZPL or TSPL. Try an existing language first.
 
 ## Add a language
 
+Paths are relative to `src-tauri/crates/labelio-core/src/`.
+
 1. Create `language/<id>.rs` and implement `Language`. `zpl.rs` and `tspl.rs` are complete examples.
-2. Add `pub mod <id>;` to `language/mod.rs`.
-3. Add one line to the `languages` list in `registry.rs`.
+2. In `language/mod.rs`, add `mod <id>;` and one line to `builtin()`.
 
 You do not need to change `commands.rs` or any screen. The screens draw their forms from what the registry reports.
 
@@ -55,9 +58,10 @@ If a setting is `None`, send nothing for it. The printer then keeps the value it
 
 ## Add a connection
 
+Paths are relative to `src-tauri/src/printer/`.
+
 1. Create `transport/<id>.rs` and implement `TransportKind`, `Transport` and `Connection`. `tcp.rs` and `file.rs` are examples.
-2. Add `pub mod <id>;` to `transport/mod.rs`.
-3. Add one line to the `transports` list in `registry.rs`.
+2. In `transport/mod.rs`, add `mod <id>;` and one line to `builtin()`.
 
 | Item | Notes |
 |---|---|
@@ -65,14 +69,14 @@ If a setting is `None`, send nothing for it. The printer then keeps the value it
 | `TransportKind::create` | Receives checked values. It also runs when a profile is saved, so do not connect here. Return an error for values that can never work. |
 | `TransportKind::bidirectional` | False if you cannot read replies. Status is then turned off. |
 | `Transport::open` | Connect. Must give up after a few seconds. The error is shown to the user. |
-| `Connection::read` | Return what has arrived. Return a timeout error if nothing arrives in time and 0 if the other side closed. |
+| `Connection::read` | Return what has arrived and subtract the time you waited from `left`. Return a timeout error if nothing arrives in time and 0 if the other side closed. |
 | `Connection::close` | Make sure everything that was written really leaves before disconnecting. |
 
 A field of kind `file` can only hold a path the user picked in the save dialog.
 
 ## Test without a printer
 
-`transport/memory.rs` is a fake printer for tests. It records what it receives, sends the replies you set up and can fail on purpose.
+`labelio_core::transport::memory::Memory` is a fake printer for tests. It records what it receives, sends the replies you set up and can fail on purpose.
 
 ```rust
 let mut printer = Memory::default().reply(b"\x1B!?", &[0x00]);
@@ -95,6 +99,8 @@ cd src-tauri
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+rustup target add wasm32-unknown-unknown   # once
+cargo check -p labelio-core --target wasm32-unknown-unknown
 ```
 
 Tests must never contact a real printer. Use documentation addresses such as `192.0.2.10`.

@@ -4,11 +4,13 @@
 
 라벨리오에서 프린터 한 대는 **언어 x 연결 x 설정**입니다. 세 부분은 서로를 모릅니다. 그래서 새 프린터를 지원하는 일은 대개 파일 하나를 쓰고 등록하는 것으로 끝납니다.
 
-| 부분 | 아는 것 | 폴더 (`src-tauri/src/printer/`) |
+| 부분 | 아는 것 | 위치 (`src-tauri/` 아래) |
 |---|---|---|
-| 언어 | 그림을 명령으로 바꾸는 법, 상태를 묻는 법 | `language/` |
-| 연결 | 프린터와 바이트를 주고받는 법 | `transport/` |
+| 언어 | 그림을 명령으로 바꾸는 법, 상태를 묻는 법 | `crates/labelio-core/src/language/` |
+| 연결 | 프린터와 바이트를 주고받는 법 | `src/printer/transport/` |
 | 설정 | 해상도, 용지 종류, 농도, 속도 | 프린터 프로필에 저장 |
+
+`labelio-core` 크레이트는 웹(wasm32)에서도 컴파일돼야 하므로 네트워크, 파일, 스레드, 시계를 쓰지 않습니다. 연결에는 그것들이 필요해서 구현은 앱에 있고 trait만 `labelio-core`에 있습니다. 아래에 나오는 trait은 모두 core에 있습니다. `Language`는 `language/mod.rs`, 연결의 trait은 `transport/mod.rs`입니다.
 
 앱이 라벨을 그려 1비트 그림으로 바꾸고, 그 그림을 언어에 넘깁니다. 프린터에 내장된 글꼴, 바코드, QR 명령은 쓰지 않습니다. 미리보기와 인쇄가 같아야 하기 때문입니다.
 
@@ -16,9 +18,10 @@
 
 ## 언어 추가하기
 
+경로는 `src-tauri/crates/labelio-core/src/` 기준입니다.
+
 1. `language/<id>.rs`를 만들고 `Language`를 구현합니다. `zpl.rs`와 `tspl.rs`가 완성된 예입니다.
-2. `language/mod.rs`에 `pub mod <id>;`를 더합니다.
-3. `registry.rs`의 `languages` 목록에 한 줄 더합니다.
+2. `language/mod.rs`에 `mod <id>;`를 더하고 `builtin()`에 한 줄 더합니다.
 
 `commands.rs`나 화면은 고치지 않아도 됩니다. 화면은 등록부가 알려 주는 대로 입력 칸을 그립니다.
 
@@ -55,9 +58,10 @@
 
 ## 연결 추가하기
 
+경로는 `src-tauri/src/printer/` 기준입니다.
+
 1. `transport/<id>.rs`를 만들고 `TransportKind`, `Transport`, `Connection`을 구현합니다. `tcp.rs`와 `file.rs`가 예입니다.
-2. `transport/mod.rs`에 `pub mod <id>;`를 더합니다.
-3. `registry.rs`의 `transports` 목록에 한 줄 더합니다.
+2. `transport/mod.rs`에 `mod <id>;`를 더하고 `builtin()`에 한 줄 더합니다.
 
 | 항목 | 설명 |
 |---|---|
@@ -65,14 +69,14 @@
 | `TransportKind::create` | 검사를 마친 값을 받습니다. 프로필을 저장할 때도 불리므로 여기서 연결하지 않습니다. 절대 쓸 수 없는 값이면 오류를 돌려줍니다. |
 | `TransportKind::bidirectional` | 응답을 읽을 수 없으면 거짓. 상태 조회가 꺼집니다. |
 | `Transport::open` | 연결합니다. 몇 초 안에 포기해야 합니다. 오류는 사용자에게 그대로 보입니다. |
-| `Connection::read` | 온 만큼 돌려줍니다. 시간 안에 아무것도 안 오면 시간 초과 오류, 상대가 닫았으면 0입니다. |
+| `Connection::read` | 온 만큼 돌려주고, 기다린 시간을 `left`에서 뺍니다. 시간 안에 아무것도 안 오면 시간 초과 오류, 상대가 닫았으면 0입니다. |
 | `Connection::close` | 보낸 것이 실제로 다 나간 뒤에 끊습니다. |
 
 종류가 `file`인 칸에는 사용자가 저장 창에서 고른 경로만 들어갑니다.
 
 ## 프린터 없이 시험하기
 
-`transport/memory.rs`는 테스트용 가짜 프린터입니다. 받은 바이트를 기록하고, 정해 둔 응답을 돌려주고, 일부러 실패할 수도 있습니다.
+`labelio_core::transport::memory::Memory`는 테스트용 가짜 프린터입니다. 받은 바이트를 기록하고, 정해 둔 응답을 돌려주고, 일부러 실패할 수도 있습니다.
 
 ```rust
 let mut printer = Memory::default().reply(b"\x1B!?", &[0x00]);
@@ -95,6 +99,8 @@ cd src-tauri
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
+rustup target add wasm32-unknown-unknown   # 처음 한 번
+cargo check -p labelio-core --target wasm32-unknown-unknown
 ```
 
 테스트는 실제 프린터에 연결하지 않습니다. 주소는 `192.0.2.10` 같은 문서용 주소를 씁니다.

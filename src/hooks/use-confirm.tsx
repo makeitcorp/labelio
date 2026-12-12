@@ -15,13 +15,23 @@ export interface ConfirmOptions {
   description?: React.ReactNode;
   /** 실행 버튼 문구. 기본 "확인" */
   confirmText?: string;
+  /** 있으면 되돌릴 수 없는 다른 선택지를 빨간 버튼으로 더한다. useAsk에서만 쓴다 */
+  altText?: string;
   /** 되돌릴 수 없는 동작이면 켠다. 실행 버튼이 빨간색이 된다 */
   destructive?: boolean;
 }
 
-export type Confirm = (options: ConfirmOptions) => Promise<boolean>;
+export type Answer = "confirm" | "alt" | "cancel";
+export type Ask = (options: ConfirmOptions) => Promise<Answer>;
+export type Confirm = (options: Omit<ConfirmOptions, "altText">) => Promise<boolean>;
 
-const ConfirmContext = React.createContext<Confirm | null>(null);
+const ConfirmContext = React.createContext<{ ask: Ask; confirm: Confirm } | null>(null);
+
+function useConfirmContext() {
+  const value = React.useContext(ConfirmContext);
+  if (!value) throw new Error("useConfirm은 ConfirmProvider 안에서만 쓸 수 있습니다");
+  return value;
+}
 
 /**
  * 확인 모달을 띄우고 사용자가 고른 결과를 기다린다. 취소·Esc면 false.
@@ -29,41 +39,45 @@ const ConfirmContext = React.createContext<Confirm | null>(null);
  * const confirm = useConfirm();
  * if (!(await confirm({ title: "새로 만들까요?", destructive: true }))) return;
  */
-export function useConfirm(): Confirm {
-  const confirm = React.useContext(ConfirmContext);
-  if (!confirm) throw new Error("useConfirm은 ConfirmProvider 안에서만 쓸 수 있습니다");
-  return confirm;
-}
+export const useConfirm = (): Confirm => useConfirmContext().confirm;
+
+/** 선택지가 셋일 때. 취소·Esc면 "cancel" */
+export const useAsk = (): Ask => useConfirmContext().ask;
 
 export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   // open과 options를 나눈다. 닫히는 애니메이션 동안에도 문구가 그대로 보이게
   const [open, setOpen] = React.useState(false);
   const [options, setOptions] = React.useState<ConfirmOptions | null>(null);
-  const resolver = React.useRef<((ok: boolean) => void) | null>(null);
+  const resolver = React.useRef<((answer: Answer) => void) | null>(null);
 
-  const settle = React.useCallback((ok: boolean) => {
+  const settle = React.useCallback((answer: Answer) => {
     setOpen(false);
-    resolver.current?.(ok);
+    resolver.current?.(answer);
     resolver.current = null;
   }, []);
 
-  const confirm = React.useCallback<Confirm>((next) => {
+  const ask = React.useCallback<Ask>((next) => {
     // 이미 떠 있던 확인은 취소로 끝낸다. 안 그러면 앞선 호출이 영원히 기다린다
-    resolver.current?.(false);
+    resolver.current?.("cancel");
     setOptions(next);
     setOpen(true);
-    return new Promise<boolean>((resolve) => {
+    return new Promise<Answer>((resolve) => {
       resolver.current = resolve;
     });
   }, []);
 
+  const value = React.useMemo(
+    () => ({ ask, confirm: async (o: ConfirmOptions) => (await ask(o)) === "confirm" }),
+    [ask],
+  );
+
   return (
-    <ConfirmContext.Provider value={confirm}>
+    <ConfirmContext.Provider value={value}>
       {children}
       <AlertDialog
         open={open}
         onOpenChange={(next) => {
-          if (!next) settle(false);
+          if (!next) settle("cancel");
         }}
       >
         <AlertDialogContent
@@ -71,7 +85,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
             // 다른 대화상자 위에 뜬 경우 Esc 한 번에 둘 다 닫히지 않게 여기서 끝낸다
             if (e.key !== "Escape") return;
             e.stopPropagation();
-            settle(false);
+            settle("cancel");
           }}
         >
           <AlertDialogHeader>
@@ -82,9 +96,14 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>취소</AlertDialogCancel>
+            {options?.altText && (
+              <AlertDialogAction variant="destructive" onClick={() => settle("alt")}>
+                {options.altText}
+              </AlertDialogAction>
+            )}
             <AlertDialogAction
               variant={options?.destructive ? "destructive" : "default"}
-              onClick={() => settle(true)}
+              onClick={() => settle("confirm")}
             >
               {options?.confirmText ?? "확인"}
             </AlertDialogAction>

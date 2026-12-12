@@ -11,15 +11,18 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useConfirm } from "@/hooks/use-confirm";
+import { platform } from "@/platform";
 import { useDocStore } from "@/store/doc-store";
-import { appVersion, canAutoCheck, tauriUpdateApi } from "./api";
 import { progressPercent, summarizeNotes } from "./text";
 import { createUpdater, isNoticeVisible } from "./updater";
 
 const AUTO_CHECK_DELAY_MS = 5_000;
+const canUpdate = platform.capabilities.updater;
+/** 개발 실행에서는 설치할 것이 없고 확인할 때마다 오류만 난다 */
+const canAutoCheck = canUpdate && !import.meta.env.DEV;
 
 const updater = createUpdater({
-  api: tauriUpdateApi,
+  api: platform.updates,
   notify: { info: (m) => toast.success(m), error: (m) => toast.error(m) },
 });
 
@@ -56,7 +59,7 @@ export function UpdateNotice() {
   const { phase } = state;
 
   React.useEffect(() => {
-    if (autoChecked || !canAutoCheck()) return;
+    if (autoChecked || !canAutoCheck) return;
     const timer = setTimeout(() => {
       autoChecked = true;
       void updater.check(false);
@@ -143,7 +146,7 @@ export function UpdateMenu() {
 
   React.useEffect(() => {
     let alive = true;
-    appVersion().then(
+    platform.appVersion().then(
       (v) => alive && setVersion(v),
       () => {},
     );
@@ -160,11 +163,15 @@ export function UpdateMenu() {
         <EllipsisVertical />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
-        <DropdownMenuItem disabled={checking} onClick={() => void updater.check(true)}>
-          <RefreshCw />
-          {checking ? "확인하는 중" : "업데이트 확인"}
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
+        {canUpdate && (
+          <>
+            <DropdownMenuItem disabled={checking} onClick={() => void updater.check(true)}>
+              <RefreshCw />
+              {checking ? "확인하는 중" : "업데이트 확인"}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>
+        )}
         <p className="px-1.5 py-1 text-xs text-muted-foreground">
           라벨리오{version && ` ${version}`}
         </p>

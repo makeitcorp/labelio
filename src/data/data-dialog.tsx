@@ -17,10 +17,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useConfirm } from "@/hooks/use-confirm";
-import { pickTableFile } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
 import { buildRows, totalLabels } from "@/model/data";
 import { collectVars } from "@/model/vars";
+import { platform } from "@/platform";
 import { checkedIndexes, useDataStore } from "@/store/data-store";
 import { useDocStore } from "@/store/doc-store";
 import { ColumnLinks } from "./column-links";
@@ -29,6 +29,8 @@ import { FileSettings } from "./file-settings";
 import { PastePanel, RangePanel } from "./input-panels";
 import { loadFile, replaceTable, useSourceStore } from "./source-store";
 import { fillColumn, hasHandInput, isEditable, manualTable } from "./table";
+
+const { tableFiles } = platform.capabilities;
 
 interface Props {
   open: boolean;
@@ -87,7 +89,7 @@ function DataBody({
   const openFile = async () => {
     setOpening(true);
     try {
-      const path = await pickTableFile();
+      const path = await platform.pickTableFile();
       if (!path || !(await mayReplace())) return;
       await loadFile(path, {});
       setPanel(null);
@@ -124,10 +126,12 @@ function DataBody({
   return (
     <>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" disabled={opening} onClick={() => void openFile()}>
-          {opening ? <Loader2Icon className="animate-spin" /> : <FileSpreadsheetIcon />}
-          파일 열기
-        </Button>
+        {tableFiles && (
+          <Button variant="outline" size="sm" disabled={opening} onClick={() => void openFile()}>
+            {opening ? <Loader2Icon className="animate-spin" /> : <FileSpreadsheetIcon />}
+            파일 열기
+          </Button>
+        )}
         <Button
           variant={panel === "paste" ? "secondary" : "outline"}
           size="sm"
@@ -192,7 +196,9 @@ function DataBody({
           </>
         ) : (
           <p className="m-auto text-center text-muted-foreground">
-            CSV나 엑셀 파일을 열거나, 표를 붙여넣거나, 직접 입력하세요.
+            {tableFiles
+              ? "CSV나 엑셀 파일을 열거나, 표를 붙여넣거나, 직접 입력하세요."
+              : "엑셀이나 다른 곳에서 복사한 표를 붙여넣거나, 직접 입력하세요."}
           </p>
         )}
       </div>

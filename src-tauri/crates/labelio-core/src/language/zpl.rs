@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     mono::MonoBitmap,
-    printer::transport::{Connection, read_until},
+    transport::{Connection, read_until},
 };
 
 const STX: u8 = 0x02;
@@ -215,7 +215,7 @@ fn positive(value: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::printer::{language::MediaOptions, tests::job, transport::memory::Memory};
+    use crate::{language::MediaOptions, printer::tests::job, transport::memory::Memory};
 
     const READY: &[u8] = b"\x02030,0,0,0160,000,0,0,0,000,0,0,0\x03\r\n\
         \x02000,0,0,0,1,2,4,0,00000000,1,000\x03\r\n\x021234,0\x03\r\n";

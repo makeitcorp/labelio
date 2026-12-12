@@ -8,8 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{Connection, Transport, TransportKind, is_timeout, read_until};
-use crate::printer::fields::{FieldDef, Values, number, text};
+use labelio_core::{
+    fields::{FieldDef, Values, number, text},
+    transport::{Connection, Transport, TransportKind, is_timeout, read_until},
+};
 
 pub struct Tcp;
 
@@ -129,9 +131,12 @@ impl Connection for TcpConnection {
         self.stream.write_all(data)
     }
 
-    fn read(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<usize> {
-        self.stream.set_read_timeout(Some(timeout))?;
-        self.stream.read(buf)
+    fn read(&mut self, buf: &mut [u8], left: &mut Duration) -> io::Result<usize> {
+        let started = Instant::now();
+        self.stream.set_read_timeout(Some(*left))?;
+        let result = self.stream.read(buf);
+        *left = left.saturating_sub(started.elapsed());
+        result
     }
 
     /// 보낸 직후 소켓을 그냥 닫으면 안 읽은 응답이 있을 때 RST가 나가 끝부분이 사라질 수 있다
@@ -223,6 +228,23 @@ mod tests {
         let error = read_until(&mut *conn, Duration::from_millis(100), |_| false).unwrap_err();
         assert!(is_timeout(&error), "{error}");
         assert!(started.elapsed() < Duration::from_secs(2));
+        drop(conn);
+        server.join().unwrap();
+    }
+
+    /// 조금씩 계속 보내는 상대에게 끝없이 붙잡히지 않는다
+    #[test]
+    fn trickling_replies_do_not_extend_the_timeout() {
+        let (transport, server) = serve(|mut stream| {
+            while stream.write_all(b".").is_ok() {
+                thread::sleep(Duration::from_millis(20));
+            }
+        });
+        let mut conn = transport.open().unwrap();
+        let started = Instant::now();
+        let error = read_until(&mut *conn, Duration::from_millis(200), |_| false).unwrap_err();
+        assert!(is_timeout(&error), "{error}");
+        assert!(started.elapsed() < Duration::from_secs(1));
         drop(conn);
         server.join().unwrap();
     }

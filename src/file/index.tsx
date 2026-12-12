@@ -1,7 +1,4 @@
 import * as React from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
 import { ChevronDownIcon, FilePlusIcon, FolderOpenIcon, SaveAllIcon, SaveIcon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -14,14 +11,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { letterOf } from "@/hooks/shortcut-keys";
-import { useConfirm } from "@/hooks/use-confirm";
+import { useAsk, useConfirm } from "@/hooks/use-confirm";
 import { errorMessage } from "@/lib/error-message";
 import { newDoc } from "@/model/defaults";
+import { platform } from "@/platform";
 import { useDocStore } from "@/store/doc-store";
+import { createCloseGuard } from "./close-guard";
 import { fileTitle, LABEL_EXT, safeFileName } from "./file-name";
 import { parseLabelDoc, serializeLabelDoc } from "./parse-doc";
 
-const FILTERS = [{ name: "라벨리오 라벨", extensions: ["json"] }];
 const isMac = /mac/i.test(navigator.platform);
 const keyLabel = (key: string, shift = false) =>
   isMac ? `${shift ? "⇧" : ""}⌘${key}` : `Ctrl+${shift ? "Shift+" : ""}${key}`;
@@ -31,26 +29,31 @@ function flushPendingInput() {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 }
 
-async function writeDoc(path: string) {
+const { nativeFileDialogs } = platform.capabilities;
+
+/** write는 저장한 곳을 돌려준다. 취소하면 null */
+async function saveDoc(write: (text: string) => Promise<string | null>) {
   const { doc } = useDocStore.getState();
-  await writeTextFile(path, serializeLabelDoc(doc));
+  const path = await write(serializeLabelDoc(doc));
+  if (path === null) return;
   const store = useDocStore.getState();
   store.markSaved(path);
   // 쓰는 동안 고친 내용은 아직 파일에 없다
   if (store.doc !== doc) useDocStore.setState({ dirty: true });
-  toast.success("저장했습니다");
+  toast.success(nativeFileDialogs ? "저장했습니다" : "내려받았습니다");
 }
 
 /** 상단 막대에 들어가는 새로 만들기·열기·저장 버튼 */
 export function FileControls() {
   const confirm = useConfirm();
+  const ask = useAsk();
   const filePath = useDocStore((s) => s.filePath);
   const dirty = useDocStore((s) => s.dirty);
   const busy = React.useRef(false);
 
   React.useEffect(() => {
     const title = `${dirty ? "● " : ""}${filePath ? fileTitle(filePath) : "새 라벨"} - 라벨리오`;
-    getCurrentWindow().setTitle(title).catch(() => {});
+    platform.setTitle(title);
   }, [filePath, dirty]);
 
   const actions = React.useMemo(() => {
@@ -79,12 +82,8 @@ export function FileControls() {
 
     const saveAs = async () => {
       const { doc, filePath: current } = useDocStore.getState();
-      const path = await save({
-        title: "라벨 저장",
-        filters: FILTERS,
-        defaultPath: current ?? `${safeFileName(doc.name)}${LABEL_EXT}`,
-      });
-      if (path) await writeDoc(path);
+      const suggested = current ?? `${safeFileName(doc.name)}${LABEL_EXT}`;
+      await saveDoc((text) => platform.saveLabelFileAs(suggested, text));
     };
 
     return {
@@ -93,19 +92,35 @@ export function FileControls() {
       }),
       open: run("파일을 열지 못했습니다", async () => {
         if (!(await confirmDiscard())) return;
-        const path = await open({ title: "라벨 열기", multiple: false, filters: FILTERS });
-        if (!path) return;
-        const doc = parseLabelDoc(await readTextFile(path));
-        useDocStore.getState().load(doc, path);
+        const file = await platform.openLabelFile();
+        if (file) useDocStore.getState().load(parseLabelDoc(file.text), file.path);
       }),
       save: run("저장하지 못했습니다", async () => {
         const path = useDocStore.getState().filePath;
-        if (path) await writeDoc(path);
-        else await saveAs();
+        if (!path) return saveAs();
+        await saveDoc(async (text) => {
+          await platform.saveLabelFile(path, text);
+          return path;
+        });
       }),
       saveAs: run("저장하지 못했습니다", saveAs),
     };
   }, [confirm]);
+
+  React.useEffect(
+    () =>
+      platform.onCloseRequest(
+        createCloseGuard({
+          hasUnsaved: () => {
+            flushPendingInput();
+            return useDocStore.getState().dirty;
+          },
+          ask,
+          save: actions.save,
+        }),
+      ),
+    [ask, actions],
+  );
 
   React.useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -159,11 +174,13 @@ export function FileControls() {
             저장
             <DropdownMenuShortcut>{keyLabel("S")}</DropdownMenuShortcut>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={actions.saveAs}>
-            <SaveAllIcon />
-            다른 이름으로 저장
-            <DropdownMenuShortcut>{keyLabel("S", true)}</DropdownMenuShortcut>
-          </DropdownMenuItem>
+          {nativeFileDialogs && (
+            <DropdownMenuItem onClick={actions.saveAs}>
+              <SaveAllIcon />
+              다른 이름으로 저장
+              <DropdownMenuShortcut>{keyLabel("S", true)}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       <Button variant="ghost" size="icon-sm" onClick={actions.save} aria-label="저장" title="저장">

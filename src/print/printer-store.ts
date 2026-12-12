@@ -1,8 +1,9 @@
 // 등록한 프린터와 등록부. 위 막대와 미리보기가 같은 선택을 본다
 import { toast } from "sonner";
 import { create } from "zustand";
-import { listDrivers, listPrinters, type DriverList, type PrinterProfile } from "@/ipc/commands";
+import type { DriverList, PrinterProfile } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
+import { platform } from "@/platform";
 import { readProfiles } from "./profile";
 
 const SELECTED_KEY = "labelio.printerId";
@@ -40,7 +41,7 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   },
   reload: async () => {
     try {
-      set({ printers: readProfiles(await listPrinters()) });
+      set({ printers: readProfiles(await platform.listPrinters()) });
     } catch (e) {
       toast.error(errorMessage(e, "프린터 목록을 읽지 못했습니다"));
     }
@@ -48,7 +49,7 @@ export const usePrinterStore = create<PrinterState>((set, get) => ({
   loadDrivers: async () => {
     if (get().drivers) return;
     try {
-      set({ drivers: await listDrivers() });
+      set({ drivers: await platform.listDrivers() });
     } catch (e) {
       toast.error(errorMessage(e, "지원하는 프린터 종류를 읽지 못했습니다"));
     }

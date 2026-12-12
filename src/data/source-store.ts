@@ -1,6 +1,7 @@
 import { create } from "zustand";
-import { readTable, type TableRead, type TableReadOptions } from "@/ipc/commands";
+import type { TableRead, TableReadOptions } from "@/ipc/commands";
 import type { DataTable } from "@/model/data";
+import { platform } from "@/platform";
 import { useDataStore } from "@/store/data-store";
 
 interface SourceState {
@@ -31,7 +32,7 @@ export function replaceTable(
 export async function loadFile(path: string, options: TableReadOptions) {
   const mine = ++readGeneration;
   try {
-    const { rows, ...file } = await readTable(path, options);
+    const { rows, ...file } = await platform.readTable(path, options);
     if (mine !== readGeneration) return;
     replaceTable({ columns: file.columns, rows, sourceName: file.fileName, path }, file, options);
   } catch (e) {

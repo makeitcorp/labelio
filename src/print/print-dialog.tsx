@@ -23,11 +23,12 @@ import { Label } from "@/components/ui/label";
 import { parseIntIn } from "@/data/int";
 import { renderDocToPng } from "@/editor";
 import { useConfirm } from "@/hooks/use-confirm";
-import { printLabels, type PrinterProfile, type PrintPage } from "@/ipc/commands";
+import type { PrinterProfile, PrintPage } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
 import { cn } from "@/lib/utils";
 import { MAX_COPIES, MAX_PRINT_ROWS, totalLabels } from "@/model/data";
 import { applyVars } from "@/model/vars";
+import { platform } from "@/platform";
 import { PrintRotationNote } from "@/preview/print-rotation-note";
 import { MonoImage } from "@/preview/mono-image";
 import { useMonoPreview } from "@/preview/use-mono-preview";
@@ -203,7 +204,7 @@ function PrintBody({
       }
       locked.current = true;
       setPhase({ step: "sending" });
-      const { sent } = await printLabels(printer.id, pages, doc.mono);
+      const { sent } = await platform.printLabels(printer.id, pages, doc.mono);
       toast.success(
         toFile ? `라벨 ${sent}장의 명령을 파일에 저장했습니다` : `라벨 ${sent}장을 프린터로 보냈습니다`,
       );

@@ -36,6 +36,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -60,3 +61,9 @@ jobs:
       - name: 테스트
         working-directory: src-tauri
         run: cargo test
+
+      # 결과가 운영체제와 상관없어 한 곳에서만 본다
+      - name: core가 웹에서도 컴파일되는지
+        if: runner.os == 'Linux'
+        working-directory: src-tauri
+        run: cargo check -p labelio-core --target wasm32-unknown-unknown

@@ -7,8 +7,10 @@ use std::{
     time::Duration,
 };
 
-use super::{Connection, Transport, TransportKind};
-use crate::printer::fields::{FieldDef, Values, text};
+use labelio_core::{
+    fields::{FieldDef, Values, text},
+    transport::{Connection, Transport, TransportKind},
+};
 
 pub struct ToFile;
 
@@ -55,7 +57,7 @@ impl Connection for FileConnection {
         self.0.write_all(data)
     }
 
-    fn read(&mut self, _: &mut [u8], _: Duration) -> io::Result<usize> {
+    fn read(&mut self, _: &mut [u8], _: &mut Duration) -> io::Result<usize> {
         Err(ErrorKind::Unsupported.into())
     }
 

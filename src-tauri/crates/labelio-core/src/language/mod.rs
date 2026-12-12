@@ -1,17 +1,22 @@
 //! 언어: 1비트 그림을 그 프린터의 명령으로 바꾸고 상태를 묻는 방법. 어떻게 연결됐는지는 모른다.
 
-pub mod tspl;
-pub mod zpl;
+mod tspl;
+mod zpl;
 
 use std::io;
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    PrintJob, PrinterStatus,
+use crate::{
     fields::{FieldDef, Values},
+    printer::{PrintJob, PrinterStatus},
     transport::{Connection, is_timeout},
 };
+
+/// 쓸 수 있는 언어. 새 언어는 여기에 한 줄 더한다
+pub fn builtin() -> Vec<Box<dyn Language>> {
+    vec![Box::new(zpl::Zpl), Box::new(tspl::Tspl)]
+}
 
 /// 패킷을 주고받는 프린터도 담을 수 있게 연결을 받아 직접 몬다
 pub trait Language: Send + Sync {

@@ -1,6 +1,7 @@
 import * as React from "react";
-import { printerStatus, type PrinterStatus } from "@/ipc/commands";
+import type { PrinterStatus } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
+import { platform } from "@/platform";
 import { selectedPrinter, usePrinterStore } from "./printer-store";
 import { canAskStatus } from "./profile";
 
@@ -34,7 +35,7 @@ export function usePrinters() {
     setStatusState({ status: null, error: null, loading: true });
     let next: StatusState;
     try {
-      next = { status: await printerStatus(id), error: null, loading: false };
+      next = { status: await platform.printerStatus(id), error: null, loading: false };
     } catch (e) {
       next = {
         status: null,

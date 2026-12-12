@@ -1,6 +1,6 @@
 // 업데이트 흐름: 확인 -> 알림 -> (눌러야) 내려받기 -> (눌러야) 설치하고 다시 시작
 import { createStore } from "zustand/vanilla";
-import type { FoundUpdate, UpdateApi } from "./api";
+import type { FoundUpdate, UpdateApi } from "@/platform/types";
 import { updateErrorText } from "./text";
 
 export type UpdatePhase =

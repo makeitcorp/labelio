@@ -148,10 +148,10 @@ fn luma_to_mono(width: u32, height: u32, luma: &[u8], options: MonoOptions) -> M
 }
 
 #[cfg(test)]
-pub mod tests {
+mod tests {
     use super::*;
 
-    pub const PLAIN: MonoOptions = MonoOptions {
+    const PLAIN: MonoOptions = MonoOptions {
         threshold: 128,
         dither: false,
     };
@@ -160,7 +160,7 @@ pub mod tests {
         dither: true,
     };
 
-    pub fn png_url(width: u32, height: u32, color: png::ColorType, pixels: &[u8]) -> String {
+    fn png_url(width: u32, height: u32, color: png::ColorType, pixels: &[u8]) -> String {
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, width, height);
         encoder.set_color(color);

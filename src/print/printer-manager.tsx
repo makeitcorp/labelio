@@ -10,8 +10,9 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useConfirm } from "@/hooks/use-confirm";
-import { deletePrinter, savePrinter, type DriverList, type PrinterProfile } from "@/ipc/commands";
+import type { DriverList, PrinterProfile } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
+import { platform } from "@/platform";
 import { PrinterFormView } from "./printer-form";
 import { usePrinterStore } from "./printer-store";
 import { describeProfile, formFrom, newForm, parseForm, type PrinterForm } from "./profile";
@@ -74,7 +75,7 @@ function ManagerBody({
     if (busy || editingId === null || !drivers || !form) return;
     setBusy(true);
     try {
-      const saved = await savePrinter({ id: editingId, ...parseForm(drivers, form) });
+      const saved = await platform.savePrinter({ id: editingId, ...parseForm(drivers, form) });
       await onSaved(saved);
       setEditingId(null);
     } catch (err) {
@@ -94,7 +95,7 @@ function ManagerBody({
         destructive: true,
       });
       if (!ok) return;
-      await deletePrinter(p.id);
+      await platform.deletePrinter(p.id);
       await onDeleted();
     } catch (err) {
       toast.error(errorMessage(err, "프린터를 삭제하지 못했습니다"));

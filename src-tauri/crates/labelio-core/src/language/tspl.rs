@@ -7,7 +7,7 @@ use super::{
     Capabilities, Language, MediaKind, PrintJob, PrintSettings, PrinterStatus, Range, query_failed,
     send_each,
 };
-use crate::printer::{
+use crate::{
     fields::{FieldDef, text},
     transport::{Connection, read_until},
 };
@@ -168,8 +168,8 @@ fn parse_status(byte: u8) -> PrinterStatus {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::printer::{
-        fields::Values, language::MediaOptions, tests::job, transport::memory::Memory,
+    use crate::{
+        fields::Values, language::MediaOptions, printer::tests::job, transport::memory::Memory,
     };
 
     fn settings(media: MediaOptions) -> PrintSettings {

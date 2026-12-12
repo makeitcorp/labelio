@@ -7,7 +7,7 @@ use std::{
 };
 
 use super::{Connection, Transport, TransportKind};
-use crate::printer::fields::{FieldDef, Values};
+use crate::fields::{FieldDef, Values};
 
 #[derive(Clone, Default)]
 pub struct Memory(Arc<Mutex<State>>);
@@ -104,7 +104,7 @@ impl Connection for Memory {
     }
 
     /// 응답이 쪼개져 와도 되는지 보려고 조금씩 준다. 줄 것이 없으면 기다리지 않고 시간 초과
-    fn read(&mut self, buf: &mut [u8], _: Duration) -> io::Result<usize> {
+    fn read(&mut self, buf: &mut [u8], _: &mut Duration) -> io::Result<usize> {
         self.state(|s| {
             let n = s.incoming.len().min(buf.len()).min(7);
             if n == 0 {

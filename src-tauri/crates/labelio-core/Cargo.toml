@@ -1,0 +1,14 @@
+[package]
+name = "labelio-core"
+# 앱 안에서만 쓰므로 릴리스마다 올리지 않는다
+version = "0.0.0"
+description = "Platform-independent label rendering and printer languages"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+base64 = "0.23"
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -3,16 +3,16 @@ import { Check, ChevronDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { listFonts } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FONT } from "@/model/defaults";
+import { platform } from "@/platform";
 
 let fontsCache: Promise<string[]> | null = null;
 
 /** 글꼴 목록은 앱을 켠 동안 한 번만 읽는다. 실패하면 다음에 열 때 다시 시도한다 */
 function loadFonts(): Promise<string[]> {
-  fontsCache ??= listFonts().catch((e: unknown) => {
+  fontsCache ??= platform.listFonts().catch((e: unknown) => {
     fontsCache = null;
     throw e;
   });
@@ -58,6 +58,11 @@ function FontList({ value, onPick }: { value: string; onPick: (font: string) => 
         }}
       />
       {error && <p className="text-xs text-destructive">{error}</p>}
+      {!platform.capabilities.systemFonts && (
+        <p className="text-xs text-muted-foreground">
+          기본 글꼴만 나옵니다. 컴퓨터에 없는 글꼴은 다른 글꼴로 보입니다.
+        </p>
+      )}
       <div className="-mx-1 max-h-64 overflow-y-auto">
         {!shown && <p className="px-2 py-1 text-xs text-muted-foreground">불러오는 중...</p>}
         {shown?.length === 0 && (

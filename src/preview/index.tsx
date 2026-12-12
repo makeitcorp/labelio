@@ -1,6 +1,4 @@
 import * as React from "react";
-import { save } from "@tauri-apps/plugin-dialog";
-import { writeFile } from "@tauri-apps/plugin-fs";
 import { DownloadIcon, Loader2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -10,11 +8,12 @@ import { Label } from "@/components/ui/label";
 import { RecordNavigator } from "@/data";
 import { renderDocToPng } from "@/editor";
 import { safeFileName } from "@/file/file-name";
-import { exportCommands, type ExportTarget } from "@/ipc/commands";
+import type { ExportTarget } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
 import type { LabelDoc } from "@/model/types";
 import { dotsToMm } from "@/model/units";
 import { applyVars, collectVars } from "@/model/vars";
+import { platform } from "@/platform";
 import { useDataStore } from "@/store/data-store";
 import { useDocStore } from "@/store/doc-store";
 import { base64ToBytes, dataUrlToBytes, renderMono } from "./mono";
@@ -23,31 +22,34 @@ import { MonoImage } from "./mono-image";
 import { PrintRotationNote } from "./print-rotation-note";
 import { useMonoPreview } from "./use-mono-preview";
 
+const { monoPreview, commandFiles, nativeFileDialogs } = platform.capabilities;
+
 // 화면에 떠 있는 그림은 디바운스만큼 늦을 수 있어, 저장할 때 지금 문서로 다시 그린다
-async function savePng(doc: LabelDoc): Promise<boolean> {
-  const path = await save({
+const savePng = (doc: LabelDoc) =>
+  platform.saveFile({
     title: "PNG 저장",
-    defaultPath: `${safeFileName(doc.name)}.png`,
-    filters: [{ name: "PNG 그림", extensions: ["png"] }],
+    suggestedName: `${safeFileName(doc.name)}.png`,
+    typeName: "PNG 그림",
+    extension: "png",
+    read: async () =>
+      dataUrlToBytes(monoPreview ? (await renderMono(doc)).pngDataUrl : await renderDocToPng(doc)),
   });
-  if (!path) return false;
-  const { pngDataUrl } = await renderMono(doc);
-  await writeFile(path, dataUrlToBytes(pngDataUrl));
-  return true;
-}
 
 async function saveCommands(doc: LabelDoc, target: ExportTarget): Promise<boolean> {
   const pngDataUrl = await renderDocToPng(doc, { forPrint: true });
   // 확장자가 언어마다 달라 명령을 먼저 만든다
-  const { base64, extension } = await exportCommands(target, [{ pngDataUrl, copies: 1 }], doc.mono);
-  const path = await save({
+  const { base64, extension } = await platform.exportCommands(
+    target,
+    [{ pngDataUrl, copies: 1 }],
+    doc.mono,
+  );
+  return platform.saveFile({
     title: "명령 파일 저장",
-    defaultPath: `${safeFileName(doc.name)}.${extension}`,
-    filters: [{ name: "프린터 명령", extensions: [extension] }],
+    suggestedName: `${safeFileName(doc.name)}.${extension}`,
+    typeName: "프린터 명령",
+    extension,
+    read: async () => base64ToBytes(base64),
   });
-  if (!path) return false;
-  await writeFile(path, base64ToBytes(base64));
-  return true;
 }
 
 export function PreviewPane() {
@@ -74,7 +76,9 @@ export function PreviewPane() {
   const runExport = async (job: (doc: LabelDoc) => Promise<boolean>) => {
     setExporting(true);
     try {
-      if (await job(filled)) toast.success("저장했습니다");
+      if (await job(filled)) {
+        toast.success(nativeFileDialogs ? "저장했습니다" : "내려받았습니다");
+      }
     } catch (e) {
       toast.error(errorMessage(e, "저장하지 못했습니다"));
     } finally {
@@ -93,7 +97,12 @@ export function PreviewPane() {
       <RecordNavigator />
 
       <div className="flex min-h-24 items-center justify-center rounded-md bg-muted p-2">
-        {error ? (
+        {!monoPreview ? (
+          <p className="text-center text-xs text-muted-foreground">
+            여기서는 인쇄와 같은 흑백 미리보기를 만들 수 없습니다. PNG는 흑백으로 바꾸기 전 그림으로
+            저장됩니다.
+          </p>
+        ) : error ? (
           <p role="alert" className="text-center text-xs break-all text-destructive">
             {error}
           </p>
@@ -146,11 +155,13 @@ export function PreviewPane() {
           <DownloadIcon />
           PNG 저장
         </Button>
-        <CommandFileButton
-          labelDpi={dpi}
-          disabled={exporting}
-          onSave={(target) => void runExport((doc) => saveCommands(doc, target))}
-        />
+        {commandFiles && (
+          <CommandFileButton
+            labelDpi={dpi}
+            disabled={exporting}
+            onSave={(target) => void runExport((doc) => saveCommands(doc, target))}
+          />
+        )}
       </div>
 
       <Dialog open={zoomed && result !== null} onOpenChange={setZoomed}>

@@ -10,8 +10,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { pickOutputFile, type FieldDef } from "@/ipc/commands";
+import type { FieldDef } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
+import { platform } from "@/platform";
 
 /** 목록에서 "정하지 않음"을 나타내는 값 */
 const NONE = "__none__";
@@ -89,7 +90,7 @@ export function FieldInput({
   const browse = async () => {
     setPicking(true);
     try {
-      const path = await pickOutputFile();
+      const path = await platform.pickOutputFile();
       if (path) onChange(path);
     } catch (e) {
       toast.error(errorMessage(e, "파일을 고르지 못했습니다"));

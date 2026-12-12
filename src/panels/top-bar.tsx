@@ -7,6 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { DataControls } from "@/data";
 import { FileControls } from "@/file";
 import { dotsToMm } from "@/model/units";
+import { platform } from "@/platform";
 import { PrintControls } from "@/print";
 import { useDocStore } from "@/store/doc-store";
 import { UpdateMenu } from "@/update";
@@ -113,7 +114,7 @@ export function TopBar() {
       <LabelSizeButton />
       <HistoryButtons />
       <div className="ml-auto flex min-w-0 items-center gap-2">
-        <PrintControls />
+        {platform.capabilities.printers && <PrintControls />}
         <UpdateMenu />
       </div>
     </header>

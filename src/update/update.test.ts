@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { FoundUpdate } from "./api";
+import type { FoundUpdate } from "@/platform/types";
 import { progressPercent, summarizeNotes, updateErrorText } from "./text";
 import { createUpdater, isNoticeVisible } from "./updater";
 
@@ -164,9 +164,6 @@ describe("문구", () => {
   });
 });
 
-it("Tauri 밖에서 불러와도 죽지 않고 자동 확인을 하지 않는다", async () => {
-  const { canAutoCheck, appVersion } = await import("./api");
-  expect(canAutoCheck()).toBe(false);
-  expect(await appVersion()).toBeNull();
+it("데스크톱 앱이 아닌 곳에서 불러와도 죽지 않는다", async () => {
   expect(await import(".")).toHaveProperty("UpdateNotice");
 });

@@ -1,3 +1,8 @@
+[workspace]
+members = ["crates/*"]
+# 여기서 돌리는 cargo test, clippy가 core까지 보게 한다
+default-members = [".", "crates/labelio-core"]
+
 [package]
 name = "labelio"
 version = "0.1.0"
@@ -19,13 +24,13 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+labelio-core = { path = "crates/labelio-core" }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri-plugin-dialog = "2.9.0"
 tauri-plugin-fs = "2.8.0"
-png = "0.18"
 base64 = "0.23"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }

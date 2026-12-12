@@ -1,10 +1,11 @@
 import { renderDocToPng } from "@/editor";
-import { previewMono, type MonoPreview } from "@/ipc/commands";
+import type { MonoPreview } from "@/ipc/commands";
 import type { LabelDoc } from "@/model/types";
+import { platform } from "@/platform";
 
 /** 문서를 인쇄와 같은 경로(캔버스 -> Rust 1비트 변환)로 그린다 */
 export async function renderMono(doc: LabelDoc): Promise<MonoPreview> {
-  return previewMono(await renderDocToPng(doc), doc.mono);
+  return platform.previewMono(await renderDocToPng(doc), doc.mono);
 }
 
 export function dataUrlToBytes(dataUrl: string): Uint8Array {

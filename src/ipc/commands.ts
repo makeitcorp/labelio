@@ -1,10 +1,6 @@
-// 화면 -> Rust 명령 계약. Rust 쪽 구현은 src-tauri/src/ 에 있다.
-// 이름과 인자·결과 모양을 바꾸려면 양쪽을 같이 바꾼다.
-// 인자 이름: 화면은 camelCase, Rust 함수 인자는 snake_case (Tauri가 바꿔 준다).
+// 화면 <-> Rust 사이를 오가는 값의 모양. 부르는 함수는 src/platform/tauri.ts에 있다.
+// 모양을 바꾸려면 양쪽을 같이 바꾼다.
 // 구조체 필드는 Rust에서 #[serde(rename_all = "camelCase")]로 맞춘다.
-import { invoke } from "@tauri-apps/api/core";
-import type { MonoOptions } from "../model/types";
-
 export interface MonoPreview {
   width: number;
   height: number;
@@ -124,34 +120,12 @@ export interface PrintResult {
   sent: number;
 }
 
-/** 캔버스가 내보낸 PNG(data URL)를 1비트로 바꾼 미리보기 */
-export const previewMono = (pngDataUrl: string, options: MonoOptions) =>
-  invoke<MonoPreview>("preview_mono", { pngDataUrl, options });
-
-/** 쓸 수 있는 프린터 언어와 연결 방식 */
-export const listDrivers = () => invoke<DriverList>("list_drivers");
-
-export const listPrinters = () => invoke<PrinterProfile[]>("list_printers");
-
-export const savePrinter = (profile: PrinterProfile) =>
-  invoke<PrinterProfile>("save_printer", { profile });
-
-export const deletePrinter = (id: string) => invoke<void>("delete_printer", { id });
-
-/** 상태를 물을 수 없는 조합이면 오류를 던진다 */
-export const printerStatus = (id: string) =>
-  invoke<PrinterStatus>("printer_status", { id });
-
 export interface PrintPage {
   /** 이 장의 PNG data URL */
   pngDataUrl: string;
   /** 이 장을 몇 번 찍을지 (1~999) */
   copies: number;
 }
-
-/** pages 순서대로 인쇄한다. 장마다 copies번씩 */
-export const printLabels = (printerId: string, pages: PrintPage[], options: MonoOptions) =>
-  invoke<PrintResult>("print_labels", { printerId, pages, options });
 
 export type ExportTarget =
   /** 등록한 프린터의 언어와 용지 설정 그대로 */
@@ -165,13 +139,6 @@ export interface ExportedCommands {
   /** 점 없는 확장자 */
   extension: string;
 }
-
-/** 인쇄할 때와 같은 명령을 파일로 저장할 수 있게 돌려준다 */
-export const exportCommands = (target: ExportTarget, pages: PrintPage[], options: MonoOptions) =>
-  invoke<ExportedCommands>("export_commands", { target, pages, options });
-
-/** kind가 "file"인 칸의 「찾아보기」. 여기서 고른 경로만 저장할 수 있다. 취소하면 null */
-export const pickOutputFile = () => invoke<string | null>("pick_output_file");
 
 export type TableEncoding = "utf-8" | "euc-kr" | "utf-16le" | "utf-16be";
 export type TableDelimiter = "," | "\t" | ";" | "|";
@@ -211,13 +178,3 @@ export interface TableRead {
   /** 사용자에게 보여 줄 주의 사항 (앞자리 0이 사라졌을 수 있음 등) */
   warnings: string[];
 }
-
-/** Rust가 파일 선택창을 연다. 고른 경로만 readTable로 읽을 수 있다. 취소하면 null */
-export const pickTableFile = () => invoke<string | null>("pick_table_file");
-
-/** pickTableFile로 고른 경로가 아니면 오류 */
-export const readTable = (path: string, options: TableReadOptions) =>
-  invoke<TableRead>("read_table", { path, options });
-
-/** 이 컴퓨터에 깔린 글꼴 이름 (정렬됨, 중복 없음) */
-export const listFonts = () => invoke<string[]>("list_fonts");
