@@ -1,0 +1,51 @@
+name: 프린터 지원 요청 (Printer support)
+description: 새 기종을 지원해 달라는 요청이나, 써 본 기종의 결과 공유
+labels: [printer]
+body:
+  - type: input
+    id: model
+    attributes:
+      label: 제조사와 기종
+      placeholder: Zebra GK420d
+    validations:
+      required: true
+  - type: input
+    id: dpi
+    attributes:
+      label: 해상도 (dpi)
+      placeholder: "203"
+  - type: dropdown
+    id: conn
+    attributes:
+      label: 연결 방식
+      multiple: true
+      options:
+        - 네트워크 (TCP)
+        - 블루투스 LE
+        - USB
+        - 기타
+    validations:
+      required: true
+  - type: input
+    id: lang
+    attributes:
+      label: 프린터 언어·프로토콜
+      description: 알고 있다면 적어 주세요.
+      placeholder: ZPL / EPL / TSPL / ESC/POS / 전용
+  - type: input
+    id: media
+    attributes:
+      label: 쓰는 라벨 크기
+      placeholder: 50x30mm
+  - type: textarea
+    id: tried
+    attributes:
+      label: 이미 해 본 것
+      description: 이 앱이나 다른 도구로 시험한 결과, 참고할 문서나 오픈소스 구현 링크.
+  - type: checkboxes
+    id: help
+    attributes:
+      label: 도울 수 있는 것
+      options:
+        - label: 이 기기로 시험 인쇄를 해 줄 수 있습니다
+        - label: 직접 구현해서 PR을 보낼 생각이 있습니다

@@ -1,0 +1,42 @@
+name: 버그 제보 (Bug report)
+description: 동작이 잘못됐을 때
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 무슨 일이 있었나요
+      description: 기대한 동작과 실제 동작을 적어 주세요. 인쇄 결과가 문제라면 미리보기 화면과 인쇄물 사진을 함께 올려 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 재현 방법
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 앱 버전 또는 커밋
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: 운영체제
+      placeholder: macOS 15.2 / Windows 11 / Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: printer
+    attributes:
+      label: 프린터와 라벨
+      description: 기종, 해상도(dpi), 연결 방식, 라벨 크기. 프린터와 무관하면 비워 두세요.
+      placeholder: Zebra ZT410 200dpi, TCP, 60x40mm
+  - type: markdown
+    attributes:
+      value: 사내 IP, 시리얼, 고객 정보가 사진이나 로그에 보이면 가리고 올려 주세요.

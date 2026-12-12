@@ -1,0 +1,19 @@
+name: 기능 제안 (Feature request)
+description: 있었으면 하는 기능
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 어떤 상황에서 필요한가요
+      description: 지금 무엇이 불편한지, 어떤 라벨을 만들려는지 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 생각하는 해결 방법
+  - type: textarea
+    id: alt
+    attributes:
+      label: 지금 쓰는 우회 방법

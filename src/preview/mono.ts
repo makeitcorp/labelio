@@ -1,0 +1,16 @@
+import { renderDocToPng } from "@/editor";
+import { previewMono, type MonoPreview } from "@/ipc/commands";
+import type { LabelDoc } from "@/model/types";
+
+/** 문서를 인쇄와 같은 경로(캔버스 -> Rust 1비트 변환)로 그린다 */
+export async function renderMono(doc: LabelDoc): Promise<MonoPreview> {
+  return previewMono(await renderDocToPng(doc), doc.mono);
+}
+
+export function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const marker = ";base64,";
+  const at = dataUrl.indexOf(marker);
+  if (at < 0) throw new Error("그림 데이터 형식이 잘못되었습니다");
+  const bin = atob(dataUrl.slice(at + marker.length));
+  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
+}
