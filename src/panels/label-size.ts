@@ -1,4 +1,4 @@
-import type { LabelDoc, LabelElement } from "@/model/types";
+import type { LabelDoc, LabelElement, Rotation } from "@/model/types";
 import { mmToDots } from "@/model/units";
 import { clamp } from "./number";
 
@@ -21,9 +21,18 @@ function scaleElement(el: LabelElement, k: number): LabelElement {
         fontSize: atLeast1(el.fontSize),
         letterSpacing: px(el.letterSpacing),
         ...(el.width === undefined ? {} : { width: atLeast1(el.width) }),
+        ...(el.fit ? { fit: { ...el.fit, minFontSize: atLeast1(el.fit.minFontSize) } } : {}),
       };
     case "qr":
       return { ...el, ...base, moduleSize: atLeast1(el.moduleSize) };
+    case "barcode":
+      return {
+        ...el,
+        ...base,
+        moduleWidth: atLeast1(el.moduleWidth),
+        height: atLeast1(el.height),
+        textSize: atLeast1(el.textSize),
+      };
     case "line":
       return { ...el, ...base, dx: px(el.dx), dy: px(el.dy), thickness: atLeast1(el.thickness) };
     case "rect":
@@ -56,10 +65,23 @@ export function changeDpi(doc: LabelDoc, dpi: number): LabelDoc {
   return {
     ...doc,
     label: {
+      ...doc.label,
       widthDots: Math.round(doc.label.widthDots * k),
       heightDots: Math.round(doc.label.heightDots * k),
       dpi,
     },
     elements: k === 1 ? doc.elements : doc.elements.map((el) => scaleElement(el, k)),
   };
+}
+
+/** 라벨의 가로와 세로를 맞바꾼다. 요소는 건드리지 않는다 */
+export function swapLabel(doc: LabelDoc): LabelDoc {
+  const { widthDots, heightDots } = doc.label;
+  return { ...doc, label: { ...doc.label, widthDots: heightDots, heightDots: widthDots } };
+}
+
+/** 0도는 값을 지운다. 방향을 안 쓰는 양식 파일은 전과 같게 남는다 */
+export function setPrintRotation(doc: LabelDoc, rotation: Rotation): LabelDoc {
+  const { printRotation: _, ...label } = doc.label;
+  return { ...doc, label: rotation === 0 ? label : { ...label, printRotation: rotation } };
 }

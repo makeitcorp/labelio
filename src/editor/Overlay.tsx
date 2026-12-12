@@ -1,9 +1,11 @@
 // 편집 화면에만 보이는 것들: 선택 상자, 손잡이, 안내선, 범위 선택. 화면 px로 그린다.
 import { Fragment } from "react";
-import { Line, Rect, Text } from "react-konva";
-import type { LabelElement } from "../model/types";
+import { Circle, Line, Rect, Text } from "react-konva";
+import type { LabelDoc, LabelElement } from "../model/types";
 import { imageStatus, useAssetsVersion } from "./assets";
-import { elementBounds, linePolygon, unionBox, type Box } from "./geometry";
+import { barcodeProblem } from "./barcode";
+import { checkDoc } from "./check";
+import { elementBounds, linePolygon, unionBox, type Box, type Point } from "./geometry";
 import { qrMatrix } from "./qr";
 import { handlePoint, handlesFor } from "./resize";
 import type { SnapLines } from "./snap";
@@ -13,6 +15,20 @@ import { boxToScreen, toScreen, type View } from "./view";
 const HANDLE_SIZE = 8;
 /** 손잡이를 상자 밖으로 빼는 거리(px). 작은 요소도 가운데를 잡아 옮길 수 있다 */
 export const HANDLE_OUTSET = 5;
+
+const ROTATE_DISTANCE = 22;
+
+/** 회전 손잡이 자리 (화면 px). 위쪽에 자리가 없으면 아래로 보낸다 */
+export function rotateHandle(el: LabelElement, view: View): { anchor: Point; knob: Point } {
+  const b = boxToScreen(view, elementBounds(el));
+  const x = b.x + b.width / 2;
+  const top = b.y - HANDLE_OUTSET;
+  if (top - ROTATE_DISTANCE >= HANDLE_SIZE) {
+    return { anchor: { x, y: top }, knob: { x, y: top - ROTATE_DISTANCE } };
+  }
+  const bottom = b.y + b.height + HANDLE_OUTSET;
+  return { anchor: { x, y: bottom }, knob: { x, y: bottom + ROTATE_DISTANCE } };
+}
 
 interface OverlayProps {
   view: View;
@@ -60,6 +76,29 @@ export function SelectionOverlay({
             />
           );
         })}
+      {only && showHandles && !only.locked && (
+        <RotateHandle el={only} view={view} colors={colors} />
+      )}
+    </>
+  );
+}
+
+function RotateHandle({ el, view, colors }: OverlayProps & { el: LabelElement }) {
+  const { anchor, knob } = rotateHandle(el, view);
+  return (
+    <>
+      <Line
+        points={[anchor.x, anchor.y, knob.x, knob.y]}
+        stroke={colors.selection}
+        strokeWidth={1}
+      />
+      <Circle
+        {...knob}
+        radius={HANDLE_SIZE / 2 + 1}
+        fill={colors.handle}
+        stroke={colors.selection}
+        strokeWidth={1.5}
+      />
     </>
   );
 }
@@ -95,13 +134,13 @@ export function GuideOverlay({
       {guides.x.map((x) => {
         const sx = toScreen(view, { x, y: 0 }).x;
         return (
-          <Line key={`x${x}`} points={[sx, 0, sx, area.height]} stroke={colors.guide} strokeWidth={1} />
+          <Line key={`x${x}`} points={[sx, 0, sx, area.height]} stroke={colors.destructive} strokeWidth={1} />
         );
       })}
       {guides.y.map((y) => {
         const sy = toScreen(view, { x: 0, y }).y;
         return (
-          <Line key={`y${y}`} points={[0, sy, area.width, sy]} stroke={colors.guide} strokeWidth={1} />
+          <Line key={`y${y}`} points={[0, sy, area.width, sy]} stroke={colors.destructive} strokeWidth={1} />
         );
       })}
     </>
@@ -124,7 +163,46 @@ function problemOf(el: LabelElement): string | null {
     return imageStatus(el.src) === "error" ? "그림을 열 수 없음" : null;
   }
   if (el.type === "qr" && !qrMatrix(el)) return el.content ? "QR 내용이 너무 김" : "QR 내용 없음";
+  if (el.type === "barcode") {
+    if (!el.value.trim()) return "바코드 값 없음";
+    const problem = barcodeProblem(el);
+    return problem && (problem.pending ? el.value : problem.message);
+  }
   return null;
+}
+
+/** 값을 아직 안 채운 변수는 작성 중인 양식에서 정상이므로 빨갛게 표시하지 않는다 */
+const isPending = (el: LabelElement) => el.type === "barcode" && barcodeProblem(el)?.pending;
+
+const BOXED_ISSUES = ["outside-label", "text-overflow", "barcode-invalid"];
+
+/** 인쇄에서 잘리거나 넘치는 요소를 상자로 알린다 */
+export function IssueOverlay({
+  doc,
+  editingId,
+  view,
+  colors,
+}: OverlayProps & { doc: LabelDoc; editingId: string | null }) {
+  useAssetsVersion();
+  const ids = new Set(
+    checkDoc(doc)
+      .filter((i) => BOXED_ISSUES.includes(i.kind))
+      .map((i) => i.elementId),
+  );
+  return (
+    <>
+      {doc.elements
+        .filter((el) => ids.has(el.id) && el.id !== editingId && !isPending(el))
+        .map((el) => (
+          <Rect
+            key={el.id}
+            {...boxToScreen(view, elementBounds(el))}
+            stroke={colors.destructive}
+            strokeWidth={1.5}
+          />
+        ))}
+    </>
+  );
 }
 
 /** 아무것도 안 그려지는 요소는 자리와 이유를 보여 준다 */

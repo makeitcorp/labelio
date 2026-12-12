@@ -37,6 +37,26 @@ export function qrModuleCount(el: Pick<QrElement, "content" | "ecc">): number {
   return qrMatrix(el)?.size ?? FALLBACK_SIZE;
 }
 
+export interface Span {
+  start: number;
+  length: number;
+}
+
+/** 이어진 검은 칸끼리 묶는다 */
+export function darkSpans(size: number, isDark: (i: number) => boolean): Span[] {
+  const spans: Span[] = [];
+  let start = -1;
+  for (let i = 0; i <= size; i++) {
+    const dark = i < size && isDark(i);
+    if (dark && start < 0) start = i;
+    if (!dark && start >= 0) {
+      spans.push({ start, length: i - start });
+      start = -1;
+    }
+  }
+  return spans;
+}
+
 export interface DarkRun {
   row: number;
   col: number;
@@ -45,17 +65,11 @@ export interface DarkRun {
 
 /** 이어진 검은 칸을 한 사각형으로 묶는다 (확대했을 때 칸 사이 틈이 덜 보인다) */
 export function darkRuns(matrix: QrMatrix): DarkRun[] {
-  const runs: DarkRun[] = [];
-  for (let row = 0; row < matrix.size; row++) {
-    let start = -1;
-    for (let col = 0; col <= matrix.size; col++) {
-      const dark = col < matrix.size && matrix.isDark(row, col);
-      if (dark && start < 0) start = col;
-      if (!dark && start >= 0) {
-        runs.push({ row, col: start, length: col - start });
-        start = -1;
-      }
-    }
-  }
-  return runs;
+  return Array.from({ length: matrix.size }, (_, row) =>
+    darkSpans(matrix.size, (col) => matrix.isDark(row, col)).map(({ start, length }) => ({
+      row,
+      col: start,
+      length,
+    })),
+  ).flat();
 }

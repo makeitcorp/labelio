@@ -66,6 +66,17 @@ export function newElement(type: ElementType, x: number, y: number): LabelElemen
       };
     case "qr":
       return { ...base, type, content: "https://example.com", moduleSize: 5, ecc: "M" };
+    case "barcode":
+      return {
+        ...base,
+        type,
+        value: "12345678",
+        format: "CODE128",
+        moduleWidth: 2,
+        height: 80,
+        showText: true,
+        textSize: 22,
+      };
     case "line":
       return { ...base, type, dx: 160, dy: 0, thickness: 3 };
     case "rect":

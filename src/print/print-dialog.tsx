@@ -1,5 +1,13 @@
 import * as React from "react";
-import { Loader2Icon, PrinterIcon, RefreshCwIcon, TriangleAlertIcon } from "lucide-react";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CircleXIcon,
+  Loader2Icon,
+  PrinterIcon,
+  RefreshCwIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,22 +19,25 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { parseIntIn } from "@/data/int";
 import { renderDocToPng } from "@/editor";
 import { useConfirm } from "@/hooks/use-confirm";
-import { printLabels, type PrinterProfile } from "@/ipc/commands";
+import { printLabels, type PrinterProfile, type PrintPage } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
-import type { VarRow } from "@/model/types";
-import { applyVars, collectVars } from "@/model/vars";
+import { cn } from "@/lib/utils";
+import { MAX_COPIES, MAX_PRINT_ROWS, totalLabels } from "@/model/data";
+import { applyVars } from "@/model/vars";
+import { PrintRotationNote } from "@/preview/print-rotation-note";
 import { MonoImage } from "@/preview/mono-image";
 import { useMonoPreview } from "@/preview/use-mono-preview";
+import { useDataStore } from "@/store/data-store";
 import { useDocStore } from "@/store/doc-store";
 import { printWarnings } from "./checks";
-import { countIncomplete, parseIntIn } from "./rows";
-import { RowsEditor } from "./rows-editor";
+import { formatRows, makeJob, yieldToUi } from "./job";
+import { useJobCheck } from "./use-job-check";
 import type { StatusState } from "./use-printers";
 
 const CONFIRM_OVER = 20;
-const MAX_COPIES = 999;
 
 interface Props {
   open: boolean;
@@ -79,13 +90,13 @@ function PrintBody({
   onClose: () => void;
 }) {
   const confirm = useConfirm();
-  // 연 순간의 문서로 고정한다. 확인한 미리보기와 다른 것이 인쇄되면 안 된다
-  const [doc] = React.useState(() => useDocStore.getState().doc);
-  const vars = React.useMemo(() => collectVars(doc), [doc]);
-  const [rows, setRows] = React.useState<VarRow[]>(() => {
-    const current = useDocStore.getState().previewVars;
-    return [Object.fromEntries(vars.map((name) => [name, current?.[name] ?? ""]))];
+  // 연 순간의 양식과 표로 고정한다. 검사하고 미리 본 것과 다른 것이 인쇄되면 안 된다
+  const [job] = React.useState(() => {
+    const { doc, previewVars } = useDocStore.getState();
+    const { table, checked } = useDataStore.getState();
+    return makeJob(doc, table, checked, previewVars);
   });
+  const { doc, rows } = job;
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [copiesText, setCopiesText] = React.useState("1");
   const [phase, setPhase] = React.useState<Phase>({ step: "idle" });
@@ -100,20 +111,60 @@ function PrintBody({
     };
   }, []);
 
-  const activeRow = rows[activeIndex] ?? rows[0];
-  const activeDoc = React.useMemo(() => applyVars(doc, activeRow), [doc, activeRow]);
+  const active = rows[activeIndex];
+  const activeDoc = React.useMemo(() => (active ? applyVars(doc, active.row) : doc), [doc, active]);
   const preview = useMonoPreview(activeDoc);
 
-  const copies = parseIntIn(copiesText, 1, MAX_COPIES);
-  const total = rows.length * (copies ?? 0);
+  const tooMany = rows.length > MAX_PRINT_ROWS;
+  const check = useJobCheck(job, !tooMany);
+  const blockers = check.findings?.filter((f) => f.blocking) ?? [];
+
+  const uniformCopies = parseIntIn(copiesText, 1, MAX_COPIES);
+  const copiesValid = job.usesCopiesColumn || uniformCopies !== null;
+  const printRows = job.usesCopiesColumn
+    ? rows
+    : rows.map((r) => ({ ...r, copies: uniformCopies ?? 0 }));
+  const total = totalLabels(printRows);
   const busy = phase.step !== "idle";
-  const incomplete = countIncomplete(rows, vars);
-  const warnings = printWarnings(doc.label, printer, statusState.status);
-  if (statusState.error) warnings.unshift(statusState.error);
-  if (incomplete > 0) warnings.push(`값이 비어 있는 줄이 ${incomplete}개 있습니다`);
+  const canPrint =
+    copiesValid &&
+    !busy &&
+    rows.length > 0 &&
+    !tooMany &&
+    preview.error === null &&
+    check.findings !== null &&
+    blockers.length === 0;
+
+  const notices = [
+    ...(statusState.error ? [statusState.error] : []),
+    ...printWarnings(doc.label, printer, statusState.status),
+    ...job.notices,
+  ].map((message) => ({ message, blocking: false }));
+  if (check.error) notices.unshift({ message: check.error, blocking: true });
+  if (tooMany) {
+    notices.unshift({
+      message: `한 번에 ${MAX_PRINT_ROWS}행까지 인쇄할 수 있습니다 (지금 ${rows.length}행). 데이터에서 행을 나눠 골라 주세요`,
+      blocking: true,
+    });
+  }
+  const findings = (check.findings ?? []).map((f) => ({
+    message: job.fromTable
+      ? `${f.message}: ${
+          f.sourceRows.length > 1 && f.sourceRows.length === rows.length + job.problems.length
+            ? "모든 행"
+            : formatRows(f.sourceRows)
+        }`
+      : f.message,
+    blocking: f.blocking,
+  }));
+  const messages = [...findings, ...notices].sort(
+    (a, b) => Number(b.blocking) - Number(a.blocking),
+  );
+  const blockingCount = messages.filter((m) => m.blocking).length;
+  const warningCount = messages.length - blockingCount;
 
   const print = async () => {
-    if (copies === null || running.current) return;
+    if (!canPrint || running.current) return;
     running.current = true;
     cancelled.current = false;
     locked.current = true;
@@ -130,15 +181,17 @@ function PrintBody({
         return;
       }
       locked.current = false;
-      const pages: string[] = [];
-      for (const row of rows) {
+      const pages: PrintPage[] = [];
+      for (const { row, copies } of printRows) {
         setPhase({ step: "rendering", done: pages.length });
-        pages.push(await renderDocToPng(applyVars(doc, row)));
+        // 양보하지 않으면 다 그릴 때까지 진행 표시도 취소도 먹지 않는다
+        await yieldToUi();
+        pages.push({ pngDataUrl: await renderDocToPng(applyVars(doc, row), { forPrint: true }), copies });
         if (cancelled.current || !alive.current) return;
       }
       locked.current = true;
       setPhase({ step: "sending" });
-      const { sent } = await printLabels(printer.id, pages, doc.mono, copies);
+      const { sent } = await printLabels(printer.id, pages, doc.mono);
       toast.success(`라벨 ${sent}장을 프린터로 보냈습니다`);
       onClose();
     } catch (e) {
@@ -156,7 +209,13 @@ function PrintBody({
       {/* 창이 낮아도 장수와 인쇄 버튼은 늘 보이게 가운데만 스크롤한다 */}
       <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 *:shrink-0">
         <div className="flex min-h-20 items-center justify-center rounded-md bg-muted p-3">
-          {preview.error ? (
+          {rows.length === 0 ? (
+            <p className="text-center text-muted-foreground">
+              {job.problems.length > 0
+                ? "장수가 잘못되어 인쇄할 수 있는 행이 없습니다."
+                : "인쇄할 행이 없습니다. 데이터에서 행을 선택하거나 장수를 확인하세요."}
+            </p>
+          ) : preview.error ? (
             <p role="alert" className="text-center break-all text-destructive">
               {preview.error}
             </p>
@@ -167,15 +226,37 @@ function PrintBody({
           )}
         </div>
 
-        {vars.length > 0 && (
-          <RowsEditor
-            vars={vars}
-            rows={rows}
-            onChange={setRows}
-            activeIndex={activeIndex}
-            onActivate={setActiveIndex}
-            disabled={busy}
-          />
+        <PrintRotationNote label={doc.label} />
+
+        {job.fromTable && active && (
+          <div className="flex items-center justify-center gap-2 text-xs tabular-nums">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="이전 라벨"
+              disabled={activeIndex === 0}
+              onClick={() => setActiveIndex(activeIndex - 1)}
+            >
+              <ChevronLeftIcon />
+            </Button>
+            <span>
+              {activeIndex + 1} / {rows.length}
+              <span className="text-muted-foreground">
+                {" "}
+                (표 {active.sourceRow + 1}행
+                {job.usesCopiesColumn && `, ${active.copies}장`})
+              </span>
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="다음 라벨"
+              disabled={activeIndex === rows.length - 1}
+              onClick={() => setActiveIndex(activeIndex + 1)}
+            >
+              <ChevronRightIcon />
+            </Button>
+          </div>
         )}
 
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -196,12 +277,46 @@ function PrintBody({
           </Button>
         </div>
 
-        {warnings.length > 0 && (
+        {!tooMany && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate">
+              인쇄 전 검사:{" "}
+              {check.error
+                ? "실패"
+                : check.findings === null
+                  ? `${check.done} / ${rows.length} 확인하는 중`
+                  : check.findings.length === 0
+                    ? "문제 없음"
+                    : `문제 ${check.findings.length}가지`}
+            </span>
+            <Button
+              variant="ghost"
+              size="xs"
+              disabled={busy || (check.findings === null && check.error === null)}
+              onClick={check.recheck}
+            >
+              <RefreshCwIcon />
+              다시 검사
+            </Button>
+          </div>
+        )}
+
+        {messages.length > 0 && (
           <ul className="flex flex-col gap-1 rounded-md bg-destructive/10 p-2 text-xs text-destructive">
-            {warnings.map((w) => (
-              <li key={w} className="flex gap-1.5">
-                <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-                {w}
+            {messages.map((m) => (
+              <li
+                key={m.message}
+                className={cn("flex gap-1.5", m.blocking && "font-medium")}
+              >
+                {m.blocking ? (
+                  <CircleXIcon className="mt-0.5 size-3.5 shrink-0" />
+                ) : (
+                  <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+                )}
+                <span className="min-w-0 break-words">
+                  {m.blocking && "인쇄 불가: "}
+                  {m.message}
+                </span>
               </li>
             ))}
           </ul>
@@ -218,26 +333,37 @@ function PrintBody({
       )}
 
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border pt-4">
-        {/* 경고 목록이 스크롤 아래에 가려져 있어도 누르기 전에 알 수 있게 한다 */}
-        {warnings.length > 0 && (
+        {/* 목록이 스크롤 아래에 가려져 있어도 누르기 전에 알 수 있게 한다 */}
+        {messages.length > 0 && (
           <span className="mr-auto flex items-center gap-1 text-xs text-destructive">
             <TriangleAlertIcon className="size-3.5" />
-            경고 {warnings.length}건
+            {[
+              blockingCount > 0 && `막힌 문제 ${blockingCount}건`,
+              warningCount > 0 && `경고 ${warningCount}건`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
           </span>
         )}
-        <Label htmlFor="print-copies">{vars.length > 0 ? "줄마다 장수" : "장수"}</Label>
-        <Input
-          id="print-copies"
-          inputMode="numeric"
-          className="w-20"
-          value={copiesText}
-          disabled={busy}
-          aria-invalid={copies === null}
-          onChange={(e) => setCopiesText(e.target.value)}
-        />
+        {job.usesCopiesColumn ? (
+          <span className="text-muted-foreground">장수 열 사용</span>
+        ) : (
+          <>
+            <Label htmlFor="print-copies">{job.fromTable ? "줄마다 장수" : "장수"}</Label>
+            <Input
+              id="print-copies"
+              inputMode="numeric"
+              className="w-20"
+              value={copiesText}
+              disabled={busy}
+              aria-invalid={!copiesValid}
+              onChange={(e) => setCopiesText(e.target.value)}
+            />
+          </>
+        )}
         <Button
           className="min-w-28"
-          disabled={copies === null || busy || preview.error !== null}
+          disabled={!canPrint}
           onClick={() => void print()}
         >
           {busy ? <Loader2Icon className="animate-spin" /> : <PrinterIcon />}
@@ -245,12 +371,12 @@ function PrintBody({
             ? `준비 ${phase.done + 1}/${rows.length}`
             : phase.step === "sending"
               ? "보내는 중"
-              : copies === null
-                ? "인쇄"
-                : `${total}장 인쇄`}
+              : total > 0
+                ? `${total}장 인쇄`
+                : "인쇄"}
         </Button>
       </div>
-      {copies === null && (
+      {!copiesValid && (
         <p className="shrink-0 text-right text-xs text-destructive">장수는 1~{MAX_COPIES}로 넣어 주세요.</p>
       )}
     </div>

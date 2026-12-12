@@ -30,6 +30,9 @@ base64 = "0.23"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 fontdb = "0.24"
+csv = "1.4.0"
+encoding_rs = "0.8.44"
+calamine = "0.40.0"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
@@ -39,3 +42,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+[dev-dependencies]
+rust_xlsxwriter = "0.105.0"

@@ -5,6 +5,7 @@ const VAR_RE = /\{\{\s*([^{}\s][^{}]*?)\s*\}\}/g;
 function templateOf(el: LabelElement): string | null {
   if (el.type === "text") return el.text;
   if (el.type === "qr") return el.content;
+  if (el.type === "barcode") return el.value;
   return null;
 }
 
@@ -34,6 +35,7 @@ export function applyVars(doc: LabelDoc, row: VarRow): LabelDoc {
     elements: doc.elements.map((el) => {
       if (el.type === "text") return { ...el, text: fillTemplate(el.text, row) };
       if (el.type === "qr") return { ...el, content: fillTemplate(el.content, row) };
+      if (el.type === "barcode") return { ...el, value: fillTemplate(el.value, row) };
       return el;
     }),
   };

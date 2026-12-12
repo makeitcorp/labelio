@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { TextElement } from "../model/types";
 import { fontFamilyCss } from "./assets";
 import { INK, PAPER } from "./ElementNode";
-import { groupOrigin, localSize, textPadding } from "./geometry";
+import { groupOrigin, localSize, textConfig } from "./geometry";
 import { toScreen, type View } from "./view";
 
 interface Props {
@@ -46,10 +46,12 @@ export function TextEditor({ element, view, onFinish }: Props) {
 
   const draft = { ...element, text };
   const size = localSize(draft);
+  // 자동 줄임이 켜져 있으면 입력하는 동안에도 줄어든 크기로 보인다
+  const { fontSize, padding } = textConfig(draft);
   const origin = toScreen(view, groupOrigin(draft, size));
   const wraps = element.width !== undefined;
   // 캔버스 측정과 소수점 차이로 글자가 가려지지 않게 폭이 자유로우면 여유를 준다
-  const slack = wraps ? 0 : element.fontSize;
+  const slack = wraps ? 0 : fontSize;
   const slackShift = { left: 0, center: slack / 2, right: slack }[element.align];
 
   return (
@@ -68,12 +70,12 @@ export function TextEditor({ element, view, onFinish }: Props) {
       style={{
         width: size.width + slack,
         height: size.height,
-        padding: textPadding(element),
+        padding,
         boxSizing: "border-box",
         transformOrigin: "0 0",
         transform: `translate(${origin.x}px, ${origin.y}px) rotate(${element.rotation}deg) scale(${view.scale}) translateX(${-slackShift}px)`,
         fontFamily: fontFamilyCss(element.fontFamily),
-        fontSize: element.fontSize,
+        fontSize,
         fontWeight: element.fontWeight,
         fontStyle: element.italic ? "italic" : "normal",
         lineHeight: element.lineHeight,

@@ -1,4 +1,4 @@
-import { Maximize, Minus, Plus } from "lucide-react";
+import { ArrowUp, Maximize, Minus, Plus } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -25,15 +25,18 @@ import {
   type Point,
   type Size,
 } from "./geometry";
-import { usesOwnKeys, useArrowMove } from "./keys";
+import { usesOwnKeys, useArrowMove, useRotateKey } from "./keys";
 import {
   GuideOverlay,
   HANDLE_OUTSET,
+  IssueOverlay,
   MarqueeOverlay,
   ProblemOverlay,
+  rotateHandle,
   SelectionOverlay,
 } from "./Overlay";
 import { handlePoint, handlesFor, resizeElement, type Handle } from "./resize";
+import { addRotation, rotateElement } from "./rotate";
 import { activeGuides, snapLines, snapMove, type SnapLines } from "./snap";
 import { TextEditor } from "./TextEditor";
 import { useCanvasColors } from "./theme";
@@ -67,6 +70,14 @@ type Session =
       shown: LabelElement;
       handle: Handle;
       lines: SnapLines;
+    }
+  | {
+      kind: "rotate";
+      before: LabelDoc;
+      shown: LabelElement;
+      /** 상자 가운데 (화면 px) */
+      center: Point;
+      fromAngle: number;
     }
   | { kind: "marquee"; from: Point; keep: string[] };
 
@@ -103,7 +114,7 @@ export function EditorCanvas() {
   const selected = visible.filter((el) => selectedIds.includes(el.id));
   const editing = doc.elements.find((el) => el.id === editingId);
 
-  const { widthDots, heightDots } = doc.label;
+  const { widthDots, heightDots, printRotation = 0 } = doc.label;
   const ready = area.width > 0 && area.height > 0;
 
   useLayoutEffect(() => {
@@ -205,7 +216,7 @@ export function EditorCanvas() {
     };
     const onKeyDown = (e: KeyboardEvent) => {
       const s = session.current;
-      if (s?.kind === "move" || s?.kind === "resize") {
+      if (s?.kind === "move" || s?.kind === "resize" || s?.kind === "rotate") {
         // 끄는 중에 삭제·실행 취소가 끼어들면 기록 순서가 꼬인다
         if (["Shift", "Alt", "Meta", "Control"].includes(e.key)) return;
         e.preventDefault();
@@ -233,6 +244,7 @@ export function EditorCanvas() {
 
   // 위의 키 처리보다 뒤에 등록해야 끄는 중의 화살표가 막힌다
   useArrowMove();
+  useRotateKey();
 
   const pointOf = (e: { clientX: number; clientY: number }): Point => {
     const r = surface.current!.getBoundingClientRect();
@@ -273,6 +285,22 @@ export function EditorCanvas() {
     const now = fillVars(before);
     const chosen = now.elements.filter((el) => store.selectedIds.includes(el.id) && !el.hidden);
     const only = chosen.length === 1 && !chosen[0].locked ? chosen[0] : null;
+
+    if (only) {
+      const { knob } = rotateHandle(only, view);
+      if (Math.hypot(knob.x - at.x, knob.y - at.y) <= HANDLE_HIT_PX + 2) {
+        const b = elementBounds(only);
+        const center = toScreen(view, { x: b.x + b.width / 2, y: b.y + b.height / 2 });
+        session.current = {
+          kind: "rotate",
+          before,
+          shown: only,
+          center,
+          fromAngle: angleOf(center, at),
+        };
+        return;
+      }
+    }
 
     const handle = only && handleAt(only, at);
     if (only && handle) {
@@ -357,6 +385,22 @@ export function EditorCanvas() {
       return;
     }
 
+    if (s.kind === "rotate") {
+      const turned = Math.round((angleOf(s.center, at) - s.fromAngle) / 90) * 90;
+      const rotation = addRotation(s.shown.rotation, turned);
+      store.setTransient(
+        rotation === s.shown.rotation
+          ? s.before
+          : {
+              ...s.before,
+              elements: s.before.elements.map((el) =>
+                el.id === s.shown.id ? { ...el, ...rotateElement(s.shown, rotation) } : el,
+              ),
+            },
+      );
+      return;
+    }
+
     const tolerance = SNAP_PX / view.scale;
     const rawX = (at.x - s.from.x) / view.scale;
     const rawY = (at.y - s.from.y) / view.scale;
@@ -419,7 +463,7 @@ export function EditorCanvas() {
     setMarquee(null);
     setPanning(false);
     const store = useDocStore.getState();
-    if (s.kind === "resize" || (s.kind === "move" && s.started)) store.commitTransient(s.before);
+    if (s.kind === "resize" || s.kind === "rotate" || (s.kind === "move" && s.started)) store.commitTransient(s.before);
     else if (s.kind === "move" && s.clickId) store.select([s.clickId]);
   };
 
@@ -491,6 +535,7 @@ export function EditorCanvas() {
                 opacity={0.4}
               />
               <ProblemOverlay elements={visible} view={view} colors={colors} />
+              <IssueOverlay doc={shown} editingId={editingId} view={view} colors={colors} />
               <SelectionOverlay
                 selected={selected}
                 showHandles={!marquee}
@@ -506,6 +551,16 @@ export function EditorCanvas() {
           <TextEditor key={editing.id} element={editing} view={view} onFinish={finishEditing} />
         )}
       </div>
+      {printRotation !== 0 && ready && (
+        <div
+          className="pointer-events-none absolute flex items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-xs text-muted-foreground"
+          style={{ left: Math.max(view.x, 8), top: Math.max(view.y - 30, 8) }}
+        >
+          {/* 시계 방향으로 돌린 뒤 위가 되는 변을 가리킨다 */}
+          <ArrowUp className="size-3.5" style={{ transform: `rotate(${-printRotation}deg)` }} />
+          인쇄 방향 {printRotation}°
+        </div>
+      )}
       <div className="absolute right-3 bottom-3 flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
         <Button variant="ghost" size="icon-sm" aria-label="축소" title="축소" onClick={() => zoomBy(1 / 1.25)}>
           <Minus />
@@ -524,10 +579,13 @@ export function EditorCanvas() {
   );
 }
 
+const angleOf = (center: Point, p: Point) =>
+  (Math.atan2(p.y - center.y, p.x - center.x) * 180) / Math.PI;
+
 /** 끌고 있는 변에 닿은 선만 보여 준다 */
 function resizeGuides(box: Box, handle: Handle, el: LabelElement, lines: SnapLines): SnapLines {
   // 비율·칸 크기로 정해지는 크기조절은 선에 붙지 않는다
-  if (el.type === "qr" || el.type === "line") return NO_GUIDES;
+  if (el.type === "qr" || el.type === "line" || el.type === "barcode") return NO_GUIDES;
   if (el.type === "text" && handle.sx !== 0 && handle.sy !== 0) return NO_GUIDES;
   const x = handle.sx < 0 ? box.x : box.x + box.width;
   const y = handle.sy < 0 ? box.y : box.y + box.height;

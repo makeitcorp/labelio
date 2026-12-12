@@ -2,16 +2,18 @@
 
 use std::sync::Arc;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
+use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     fonts,
-    mono::{MonoBitmap, MonoOptions, png_data_url_to_mono},
+    mono::{MonoOptions, png_data_url_to_mono},
     printer::{
-        PrintResult, PrinterStatus, driver_for,
+        PrintJob, PrintResult, PrinterStatus, driver_for,
         profile::{PrinterProfile, ProfileStore},
     },
+    table::{self, PickedPaths, TableRead, TableReadOptions},
     zpl,
 };
 
@@ -19,6 +21,14 @@ use crate::{
 const MAX_COPIES: u32 = 999;
 
 type Store<'a> = State<'a, Arc<ProfileStore>>;
+type Picked<'a> = State<'a, Arc<PickedPaths>>;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrintPage {
+    png_data_url: String,
+    copies: u32,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -88,17 +98,57 @@ pub async fn printer_status(store: Store<'_>, id: String) -> Result<PrinterStatu
 pub async fn print_labels(
     store: Store<'_>,
     printer_id: String,
-    pages: Vec<String>,
+    pages: Vec<PrintPage>,
     options: MonoOptions,
-    copies: u32,
 ) -> Result<PrintResult, String> {
     let store = Arc::clone(&store);
     blocking(move || {
-        let (bitmaps, sent) = prepare_pages(&pages, options, copies)?;
-        driver_for(&store.get(&printer_id)?).print(&bitmaps, copies)?;
+        let (jobs, sent) = prepare_pages(&pages, options)?;
+        driver_for(&store.get(&printer_id)?).print(&jobs)?;
         Ok(PrintResult { sent })
     })
     .await
+}
+
+/// 파일을 골랐으면 그 경로를 `read_table`로 읽을 수 있게 한다. 취소하면 없음
+#[tauri::command]
+pub async fn pick_table_file(
+    window: tauri::Window,
+    picked: Picked<'_>,
+) -> Result<Option<String>, String> {
+    let picked = Arc::clone(&picked);
+    blocking(move || {
+        let file = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("표 파일 열기")
+            .add_filter("CSV, 엑셀", &table::extensions())
+            .blocking_pick_file();
+        let Some(file) = file else {
+            return Ok(None);
+        };
+        let path = file
+            .into_path()
+            .map_err(|e| format!("이 위치의 파일은 열 수 없습니다. ({e})"))?;
+        let text = path
+            .to_str()
+            .ok_or("파일 이름에 읽을 수 없는 글자가 있습니다. 이름을 바꿔 주세요.")?
+            .to_owned();
+        picked.allow(path);
+        Ok(Some(text))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn read_table(
+    picked: Picked<'_>,
+    path: String,
+    options: TableReadOptions,
+) -> Result<TableRead, String> {
+    let picked = Arc::clone(&picked);
+    blocking(move || table::read(&picked, &path, &options)).await
 }
 
 #[tauri::command]
@@ -118,28 +168,31 @@ fn preview(png_data_url: &str, options: MonoOptions) -> Result<MonoPreview, Stri
 
 /// 뒤쪽 장이 잘못됐는데 앞 장이 먼저 인쇄되는 일이 없게, 연결하기 전에 전부 변환한다
 fn prepare_pages(
-    pages: &[String],
+    pages: &[PrintPage],
     options: MonoOptions,
-    copies: u32,
-) -> Result<(Vec<MonoBitmap>, u32), String> {
+) -> Result<(Vec<PrintJob>, u32), String> {
     if pages.is_empty() {
         return Err("인쇄할 라벨이 없습니다.".into());
     }
-    if !(1..=MAX_COPIES).contains(&copies) {
-        return Err(format!("장수는 1~{MAX_COPIES} 사이로 입력해 주세요."));
+    let mut sent = 0u32;
+    let mut jobs = Vec::with_capacity(pages.len());
+    for (i, page) in pages.iter().enumerate() {
+        let number = i + 1;
+        if !(1..=MAX_COPIES).contains(&page.copies) {
+            return Err(format!(
+                "{number}번째 장: 장수는 1~{MAX_COPIES} 사이로 입력해 주세요."
+            ));
+        }
+        sent = sent
+            .checked_add(page.copies)
+            .ok_or("인쇄할 장수가 너무 많습니다.")?;
+        jobs.push(PrintJob {
+            bitmap: png_data_url_to_mono(&page.png_data_url, options)
+                .map_err(|e| format!("{number}번째 장: {e}"))?,
+            copies: page.copies,
+        });
     }
-    let sent = u32::try_from(pages.len())
-        .ok()
-        .and_then(|n| n.checked_mul(copies))
-        .ok_or("인쇄할 장수가 너무 많습니다.")?;
-    let bitmaps = pages
-        .iter()
-        .enumerate()
-        .map(|(i, page)| {
-            png_data_url_to_mono(page, options).map_err(|e| format!("{}번째 장: {e}", i + 1))
-        })
-        .collect::<Result<_, _>>()?;
-    Ok((bitmaps, sent))
+    Ok((jobs, sent))
 }
 
 #[cfg(test)]
@@ -186,13 +239,29 @@ mod tests {
 
     #[test]
     fn checks_every_page_before_printing() {
-        let (bitmaps, sent) = prepare_pages(&[label(), label()], PLAIN, 3).unwrap();
-        assert_eq!((bitmaps.len(), sent), (2, 6));
+        let page = |png_data_url: String, copies| PrintPage {
+            png_data_url,
+            copies,
+        };
+        let (jobs, sent) = prepare_pages(&[page(label(), 3), page(label(), 1)], PLAIN).unwrap();
+        let copies: Vec<u32> = jobs.iter().map(|job| job.copies).collect();
+        assert_eq!((copies, sent), (vec![3, 1], 4));
 
-        assert!(prepare_pages(&[], PLAIN, 1).is_err());
-        assert!(prepare_pages(&[label()], PLAIN, 0).is_err());
-        assert!(prepare_pages(&[label()], PLAIN, MAX_COPIES + 1).is_err());
-        let error = prepare_pages(&[label(), "깨짐".into()], PLAIN, 1).unwrap_err();
+        assert!(prepare_pages(&[], PLAIN).is_err());
+        for copies in [0, MAX_COPIES + 1] {
+            let pages = [page(label(), 1), page(label(), copies)];
+            let error = prepare_pages(&pages, PLAIN).unwrap_err();
+            assert!(error.starts_with("2번째 장"), "{error}");
+        }
+        let pages = [page(label(), 1), page("깨짐".into(), 1)];
+        let error = prepare_pages(&pages, PLAIN).unwrap_err();
         assert!(error.starts_with("2번째 장"), "{error}");
+    }
+
+    #[test]
+    fn page_matches_frontend_contract() {
+        let page: PrintPage =
+            serde_json::from_value(serde_json::json!({ "pngDataUrl": "x", "copies": 2 })).unwrap();
+        assert_eq!((page.png_data_url.as_str(), page.copies), ("x", 2));
     }
 }

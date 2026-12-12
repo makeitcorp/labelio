@@ -6,7 +6,7 @@ function readColors() {
   const token = (name: string) => css.getPropertyValue(name).trim();
   return {
     selection: token("--selection") || token("--primary"),
-    guide: token("--destructive"),
+    destructive: token("--destructive"),
     surface: token("--muted"),
     handle: token("--background"),
     muted: token("--muted-foreground"),

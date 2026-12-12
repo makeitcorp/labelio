@@ -1,9 +1,18 @@
 import { newId } from "@/model/defaults";
-import type { LabelDoc, LabelElement, Rotation } from "@/model/types";
+import type {
+  BarcodeFormat,
+  LabelDoc,
+  LabelElement,
+  MergeSettings,
+  Rotation,
+  TextFit,
+} from "@/model/types";
 
 // 캔버스와 ZPL이 감당하는 크기. 손상된 파일이 앱을 멈추게 하지 않도록 막는다
 const MAX_LABEL_DOTS = 16384;
 const MAX_POS = 100_000;
+const ROTATIONS: readonly Rotation[] = [0, 90, 180, 270];
+const BARCODES: readonly BarcodeFormat[] = ["CODE128", "EAN13", "EAN8", "UPC", "CODE39", "ITF"];
 
 type Obj = Record<string, unknown>;
 
@@ -51,6 +60,26 @@ function size(o: Obj, key: string): number {
   return Math.round(v);
 }
 
+function parseFit(raw: unknown, where: string): TextFit {
+  const o = obj(raw, `${where}의 자동 줄임`);
+  return {
+    minFontSize: int(o, "minFontSize", where, 1, MAX_LABEL_DOTS),
+    maxLines: int(o, "maxLines", where, 1, 1000),
+  };
+}
+
+function parseMerge(raw: unknown): MergeSettings {
+  const where = "데이터 연결";
+  const o = obj(raw, where);
+  const columnOf = obj(o.columnOf, where);
+  return {
+    columnOf: Object.fromEntries(
+      Object.keys(columnOf).map((name) => [name, str(columnOf, name, where)]),
+    ),
+    ...(o.copiesColumn == null ? {} : { copiesColumn: str(o, "copiesColumn", where) }),
+  };
+}
+
 function parseElement(raw: unknown, index: number, usedIds: Set<string>): LabelElement {
   const where = `${index + 1}번째 요소`;
   const o = obj(raw, where);
@@ -64,7 +93,7 @@ function parseElement(raw: unknown, index: number, usedIds: Set<string>): LabelE
     id,
     x: int(o, "x", where),
     y: int(o, "y", where),
-    rotation: oneOf<Rotation>(o, "rotation", where, [0, 90, 180, 270]),
+    rotation: oneOf(o, "rotation", where, ROTATIONS),
     ...(typeof o.name === "string" ? { name: o.name } : {}),
     ...(typeof o.locked === "boolean" ? { locked: o.locked } : {}),
     ...(typeof o.hidden === "boolean" ? { hidden: o.hidden } : {}),
@@ -85,6 +114,7 @@ function parseElement(raw: unknown, index: number, usedIds: Set<string>): LabelE
         lineHeight: num(o, "lineHeight", where, 0.1, 10),
         letterSpacing: num(o, "letterSpacing", where),
         invert: bool(o, "invert", where),
+        ...(o.fit == null ? {} : { fit: parseFit(o.fit, where) }),
       };
     case "qr":
       return {
@@ -93,6 +123,17 @@ function parseElement(raw: unknown, index: number, usedIds: Set<string>): LabelE
         content: str(o, "content", where),
         moduleSize: int(o, "moduleSize", where, 1, 1000),
         ecc: oneOf(o, "ecc", where, ["L", "M", "Q", "H"] as const),
+      };
+    case "barcode":
+      return {
+        ...base,
+        type: "barcode",
+        value: str(o, "value", where),
+        format: oneOf(o, "format", where, BARCODES),
+        moduleWidth: int(o, "moduleWidth", where, 1, 1000),
+        height: int(o, "height", where, 1, MAX_LABEL_DOTS),
+        showText: bool(o, "showText", where),
+        textSize: int(o, "textSize", where, 1, MAX_LABEL_DOTS),
       };
     case "line":
       return {
@@ -155,12 +196,16 @@ export function parseLabelDoc(text: string): LabelDoc {
       widthDots: size(label, "widthDots"),
       heightDots: size(label, "heightDots"),
       dpi: num(label, "dpi", "라벨 크기", 50, 2400),
+      ...(label.printRotation == null
+        ? {}
+        : { printRotation: oneOf(label, "printRotation", "라벨 크기", ROTATIONS) }),
     },
     mono: {
       threshold: int(mono, "threshold", "흑백 변환", 0, 255),
       dither: bool(mono, "dither", "흑백 변환"),
     },
     elements: raw.elements.map((el, i) => parseElement(el, i, usedIds)),
+    ...(raw.merge == null ? {} : { merge: parseMerge(raw.merge) }),
   };
 }
 

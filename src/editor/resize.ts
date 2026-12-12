@@ -1,7 +1,8 @@
 // 손잡이를 끌었을 때 요소가 어떻게 바뀌는지. 종류마다 뜻이 다르다.
 // 항상 "끌기 시작할 때의 요소 + 지금까지 움직인 거리"로 계산해서 반올림이 쌓이지 않는다.
-import type { LabelElement, LineElement, QrElement, TextElement } from "../model/types";
-import { elementBounds, isSideways, lineVector, type Box, type Point } from "./geometry";
+import type { BarcodeElement, LabelElement, LineElement, QrElement, TextElement } from "../model/types";
+import { barcodeModules } from "./barcode";
+import { barcodeTextHeight, elementBounds, isSideways, lineVector, type Box, type Point } from "./geometry";
 import { qrModuleCount } from "./qr";
 import { snapOffset, type SnapLines } from "./snap";
 
@@ -39,6 +40,7 @@ export function handlesFor(el: LabelElement): Handle[] {
       return CORNERS;
     case "text":
       return [...CORNERS, ...(isSideways(el.rotation) ? SIDES_Y : SIDES_X)];
+    case "barcode":
     case "rect":
     case "image":
       return [...CORNERS, ...SIDES_X, ...SIDES_Y];
@@ -67,6 +69,7 @@ export interface ResizeOptions {
 export type ResizePatch = Partial<LabelElement>;
 
 const MIN_FONT = 6;
+const MIN_BAR_HEIGHT = 8;
 
 /** 끌기 시작할 때 요소와 움직인 거리(도트)로 바뀔 값만 돌려준다 */
 export function resizeElement(
@@ -81,6 +84,8 @@ export function resizeElement(
       return resizeLine(el, handle, dx, dy, options);
     case "qr":
       return resizeQr(el, handle, dx, dy);
+    case "barcode":
+      return resizeBarcode(el, handle, dx, dy, options);
     case "text":
       return handle.sx !== 0 && handle.sy !== 0
         ? resizeFont(el, handle, dx, dy)
@@ -154,6 +159,33 @@ function resizeQr(el: QrElement, handle: Handle, dx: number, dy: number): Resize
   return { x, y, moduleSize };
 }
 
+function resizeBarcode(
+  el: BarcodeElement,
+  handle: Handle,
+  dx: number,
+  dy: number,
+  options: ResizeOptions,
+): ResizePatch {
+  const b = elementBounds(el);
+  const box = stretchBox(b, handle, dx, dy, options);
+  const sideways = isSideways(el.rotation);
+  const patch = {
+    // 막대 폭이 소수면 읽히지 않는다. 폭은 칸 수의 배수로만 바뀐다
+    moduleWidth: Math.max(
+      1,
+      Math.round((sideways ? box.height : box.width) / barcodeModules(el)),
+    ),
+    height: Math.max(
+      MIN_BAR_HEIGHT,
+      (sideways ? box.width : box.height) - barcodeTextHeight(el),
+    ),
+  };
+  const after = elementBounds({ ...el, ...patch });
+  const { x, y } = anchorBox(b, handle, after.width, after.height);
+  return { ...patch, x, y };
+}
+
+/** 자동 줄임이 켜져 있으면 fontSize는 최대 크기다. 줄어든 글자도 상자와 같은 비율로 따라온다 */
 function resizeFont(el: TextElement, handle: Handle, dx: number, dy: number): ResizePatch {
   const b = elementBounds(el);
   const fontSize = Math.max(MIN_FONT, Math.round(el.fontSize * diagonalScale(b, handle, dx, dy)));
@@ -162,6 +194,9 @@ function resizeFont(el: TextElement, handle: Handle, dx: number, dy: number): Re
     fontSize,
     letterSpacing: Math.round(el.letterSpacing * ratio),
     ...(el.width === undefined ? {} : { width: Math.round(el.width * ratio) }),
+    ...(el.fit && el.fit.minFontSize > fontSize
+      ? { fit: { ...el.fit, minFontSize: fontSize } }
+      : {}),
   };
   const after = elementBounds({ ...el, ...patch });
   const { x, y } = anchorBox(b, handle, after.width, after.height);
@@ -178,7 +213,7 @@ function resizeTextWidth(
   const b = elementBounds(el);
   const stretched = stretchBox(b, handle, dx, dy, options);
   const width = Math.max(
-    Math.ceil(el.fontSize * 1.5),
+    Math.ceil((el.fit ? Math.min(el.fit.minFontSize, el.fontSize) : el.fontSize) * 1.5),
     isSideways(el.rotation) ? stretched.height : stretched.width,
   );
   const after = elementBounds({ ...el, width });

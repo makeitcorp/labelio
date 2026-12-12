@@ -1,5 +1,12 @@
 import { create } from "zustand";
-import type { LabelDoc, LabelElement, LabelSize, MonoOptions, VarRow } from "../model/types";
+import type {
+  LabelDoc,
+  LabelElement,
+  LabelSize,
+  MergeSettings,
+  MonoOptions,
+  VarRow,
+} from "../model/types";
 import { newDoc, newId } from "../model/defaults";
 
 const HISTORY_LIMIT = 100;
@@ -33,6 +40,7 @@ interface DocState {
   setLabel: (label: LabelSize) => void;
   setMono: (mono: MonoOptions) => void;
   setName: (name: string) => void;
+  setMerge: (merge: MergeSettings | undefined) => void;
 
   select: (ids: string[]) => void;
   setPreviewVars: (row: VarRow | null) => void;
@@ -135,6 +143,11 @@ export const useDocStore = create<DocState>((set, get) => ({
   setName: (name) => {
     const { doc, commit } = get();
     commit({ ...doc, name });
+  },
+
+  setMerge: (merge) => {
+    const { doc, commit } = get();
+    commit({ ...doc, merge });
   },
 
   select: (ids) => set({ selectedIds: ids }),

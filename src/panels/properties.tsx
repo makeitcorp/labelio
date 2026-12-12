@@ -8,10 +8,11 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { LabelDoc, LabelElement, Rotation } from "@/model/types";
 import { useDocStore } from "@/store/doc-store";
 import { ArrangeButtons } from "./arrange-buttons";
-import { ImageFields, LineFields, QrFields, RectFields, TextFields } from "./element-fields";
+import { BarcodeFields, ImageFields, LineFields, QrFields, RectFields, TextFields } from "./element-fields";
 import { ELEMENT_INFO, patchElement } from "./element-info";
 import { Field, MmField } from "./fields";
 import { IconButton } from "./icon-button";
+import { IssueNotice } from "./issue-notice";
 import { LabelSizeForm } from "./label-size-form";
 
 const ROTATIONS: Rotation[] = [0, 90, 180, 270];
@@ -85,6 +86,8 @@ function TypeFields({ el, dpi }: { el: LabelElement; dpi: number }) {
       return <TextFields el={el} dpi={dpi} />;
     case "qr":
       return <QrFields el={el} dpi={dpi} />;
+    case "barcode":
+      return <BarcodeFields el={el} dpi={dpi} />;
     case "line":
       return <LineFields el={el} dpi={dpi} />;
     case "rect":
@@ -112,6 +115,7 @@ function ElementProperties({ el }: { el: LabelElement }) {
     return (
       <div className="flex flex-col items-start gap-2">
         <h3 className="text-sm font-medium">{ELEMENT_INFO[el.type].label}</h3>
+        <IssueNotice elements={[el]} />
         <p className="text-xs text-muted-foreground">잠긴 요소입니다. 고치려면 잠금을 푸세요.</p>
         <Button variant="outline" size="sm" onClick={() => patchElement(el.id, { locked: false })}>
           <LockOpen />
@@ -127,6 +131,7 @@ function ElementProperties({ el }: { el: LabelElement }) {
         <h3 className="text-sm font-medium">{ELEMENT_INFO[el.type].label}</h3>
         <ElementActions ids={[el.id]} />
       </div>
+      <IssueNotice elements={[el]} />
       <TypeFields el={el} dpi={dpi} />
       <Separator />
       <div className="grid grid-cols-2 gap-2">
@@ -149,6 +154,9 @@ function ElementProperties({ el }: { el: LabelElement }) {
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
+          <p className="text-xs text-muted-foreground">
+            R 키로 시계 방향, Shift+R로 반대 방향 90도씩 돌립니다.
+          </p>
         </Field>
       </div>
       <ArrangeButtons ids={[el.id]} />
@@ -172,6 +180,7 @@ export function Properties() {
         <h3 className="text-sm font-medium">{ids.length}개 선택</h3>
         <ElementActions ids={selected.filter((el) => !el.locked).map((el) => el.id)} />
       </div>
+      <IssueNotice elements={selected} />
       <ArrangeButtons ids={ids} />
     </div>
   );

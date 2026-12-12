@@ -1,12 +1,16 @@
+import { ArrowLeftRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { LABEL_PRESETS } from "@/model/defaults";
 import { dotsToMm, mmToDots } from "@/model/units";
-import type { LabelDoc } from "@/model/types";
+import type { LabelDoc, Rotation } from "@/model/types";
 import { useDocStore } from "@/store/doc-store";
 import { Field, NumberField } from "./fields";
-import { DPI_OPTIONS, LABEL_MM, changeDpi, resizeLabel } from "./label-size";
+import { DPI_OPTIONS, LABEL_MM, changeDpi, resizeLabel, setPrintRotation, swapLabel } from "./label-size";
 
 const CUSTOM = "custom";
+const ROTATIONS: Rotation[] = [0, 90, 180, 270];
 
 function apply(change: (doc: LabelDoc) => LabelDoc) {
   const { doc, commit } = useDocStore.getState();
@@ -19,6 +23,7 @@ export function LabelSizeForm() {
   const { widthDots, heightDots, dpi } = label;
   const widthMm = dotsToMm(widthDots, dpi);
   const heightMm = dotsToMm(heightDots, dpi);
+  const rotation = label.printRotation ?? 0;
 
   const preset = LABEL_PRESETS.find(
     (p) => mmToDots(p.widthMm, dpi) === widthDots && mmToDots(p.heightMm, dpi) === heightDots,
@@ -71,6 +76,47 @@ export function LabelSizeForm() {
         {...LABEL_MM}
         onCommit={(mm) => apply((d) => resizeLabel(d, dotsToMm(d.label.widthDots, d.label.dpi), mm))}
       />
+      <Button
+        variant="outline"
+        size="sm"
+        className="col-span-2"
+        disabled={widthDots === heightDots}
+        onClick={() => apply(swapLabel)}
+      >
+        <ArrowLeftRight />
+        가로세로 바꾸기
+      </Button>
+      <Field
+        label="인쇄 방향"
+        hint={
+          rotation === 90 || rotation === 270
+            ? `프린터에는 ${heightMm} x ${widthMm} mm`
+            : undefined
+        }
+        className="col-span-2"
+      >
+        <ToggleGroup
+          aria-label="인쇄 방향"
+          variant="outline"
+          size="sm"
+          spacing={0}
+          className="w-full"
+          value={[String(rotation)]}
+          onValueChange={(next) => {
+            if (next[0]) apply((d) => setPrintRotation(d, Number(next[0]) as Rotation));
+          }}
+        >
+          {ROTATIONS.map((r) => (
+            <ToggleGroupItem key={r} value={String(r)} className="flex-1">
+              {r}°
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <p className="text-xs text-muted-foreground">
+          편집 화면은 그대로 두고 프린터로 보낼 때만 돌립니다. 세로로 나오는 롤에 가로 라벨을 찍을
+          때 씁니다.
+        </p>
+      </Field>
       <Field label="해상도" className="col-span-2">
         <Select
           items={dpiItems}

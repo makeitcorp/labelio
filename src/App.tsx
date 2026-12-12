@@ -20,7 +20,7 @@ export default function App() {
               <SidePanel />
             </div>
             {/* 작은 창에서도 속성 칸이 남도록 미리보기가 차지할 높이를 막아 둔다 */}
-            <div className="max-h-[45%] shrink-0 overflow-y-auto border-t">
+            <div className="max-h-[50%] shrink-0 overflow-y-auto border-t">
               <PreviewPane />
             </div>
           </aside>

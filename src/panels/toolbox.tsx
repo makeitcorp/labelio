@@ -9,7 +9,7 @@ import { ELEMENT_INFO } from "./element-info";
 import { IconButton } from "./icon-button";
 import { loadImageFile } from "./load-image";
 
-const TYPES: ElementType[] = ["text", "qr", "line", "rect", "image"];
+const TYPES: ElementType[] = ["text", "qr", "barcode", "line", "rect", "image"];
 const STEP = 16;
 
 /** 라벨 가운데에 놓는다. 이미 같은 자리에 있으면 조금씩 비켜서 겹쳐 안 보이는 일을 막는다 */

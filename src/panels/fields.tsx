@@ -182,6 +182,9 @@ export function LiveTextArea({
   toPatch,
   disabled,
   placeholder,
+  ref,
+  onFocus,
+  onSelectionChange,
 }: {
   label: string;
   elementId: string;
@@ -189,6 +192,10 @@ export function LiveTextArea({
   toPatch: (value: string) => Partial<LabelElement>;
   disabled?: boolean;
   placeholder?: string;
+  ref?: React.Ref<HTMLTextAreaElement>;
+  onFocus?: () => void;
+  /** 포커스가 떠날 때의 선택 범위 */
+  onSelectionChange?: (start: number, end: number) => void;
 }) {
   const before = React.useRef<{ doc: ReturnType<typeof useDocStore.getState>["doc"]; value: string } | null>(
     null,
@@ -220,6 +227,8 @@ export function LiveTextArea({
 
   return (
     <Textarea
+      ref={ref}
+      onFocus={onFocus}
       aria-label={label}
       value={value}
       disabled={disabled}
@@ -227,7 +236,10 @@ export function LiveTextArea({
       spellCheck={false}
       className="max-h-40 min-h-14 px-2 py-1.5"
       onChange={(e) => write(e.currentTarget.value)}
-      onBlur={flush}
+      onBlur={(e) => {
+        onSelectionChange?.(e.currentTarget.selectionStart, e.currentTarget.selectionEnd);
+        flush();
+      }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
         if (isFileShortcut(e)) flush();

@@ -1,5 +1,6 @@
 import { Group, Image as KonvaImage, Line, Rect, Shape, Text } from "react-konva";
 import type {
+  BarcodeElement,
   ImageElement,
   LabelElement,
   LineElement,
@@ -8,7 +9,8 @@ import type {
   TextElement,
 } from "../model/types";
 import { useAssetsVersion, useImage } from "./assets";
-import { groupOrigin, linePolygon, localSize, textConfig } from "./geometry";
+import { barcodeCode } from "./barcode";
+import { barcodeTextConfig, groupOrigin, linePolygon, localSize, textConfig } from "./geometry";
 import { darkRuns, qrMatrix } from "./qr";
 
 // 화면 테마가 아니라 종이에 찍힐 색이다
@@ -32,6 +34,7 @@ function BoxNode({ el }: { el: Exclude<LabelElement, LineElement> }) {
     <Group x={origin.x} y={origin.y} rotation={el.rotation} listening={false}>
       {el.type === "text" && <TextNode key={assets} el={el} />}
       {el.type === "qr" && <QrNode el={el} />}
+      {el.type === "barcode" && <BarcodeNode key={assets} el={el} />}
       {el.type === "rect" && <RectNode el={el} />}
       {el.type === "image" && <ImageNode el={el} />}
     </Group>
@@ -62,6 +65,28 @@ function QrNode({ el }: { el: QrElement }) {
       width={matrix.size * m}
       height={matrix.size * m}
     />
+  );
+}
+
+function BarcodeNode({ el }: { el: BarcodeElement }) {
+  const code = barcodeCode(el);
+  if (!code) return null;
+  const m = Math.max(1, Math.round(el.moduleWidth));
+  const height = Math.max(1, Math.round(el.height));
+  return (
+    <>
+      <Shape
+        fill={INK}
+        sceneFunc={(ctx, shape) => {
+          ctx.beginPath();
+          for (const bar of code.bars) ctx.rect(bar.start * m, 0, bar.length * m, height);
+          ctx.fillShape(shape);
+        }}
+        width={code.modules * m}
+        height={height}
+      />
+      {el.showText && <Text y={height} {...barcodeTextConfig(el, code.text)} fill={INK} />}
+    </>
   );
 }
 

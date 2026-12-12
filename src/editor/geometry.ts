@@ -3,8 +3,17 @@
 // 좌표 약속: (x, y)는 회전과 상관없이 "화면에 보이는 바깥 상자의 왼쪽 위"다.
 // 선만 예외로 (x, y)가 시작점이다.
 import Konva from "konva";
-import type { LabelElement, LineElement, Rotation, TextElement } from "../model/types";
+import { DEFAULT_FONT } from "../model/defaults";
+import type {
+  BarcodeElement,
+  LabelElement,
+  LineElement,
+  Rotation,
+  TextElement,
+} from "../model/types";
 import { assetsVersion, fontFamilyCss, fontStyleCss } from "./assets";
+import { barcodeModules } from "./barcode";
+import { fitFontSize } from "./fit";
 import { qrModuleCount } from "./qr";
 
 export interface Point {
@@ -25,66 +34,150 @@ export interface Size {
 }
 
 /** 반전 글자는 검은 바탕이 글자에 딱 붙지 않게 여백을 둔다 */
-export function textPadding(el: TextElement): number {
-  return el.invert ? Math.round(el.fontSize * 0.15) : 0;
+const paddingFor = (el: TextElement, fontSize: number) =>
+  el.invert ? Math.round(fontSize * 0.15) : 0;
+
+const textConfigAt = (el: TextElement, fontSize: number, width: number | undefined) => ({
+  text: el.text,
+  fontFamily: fontFamilyCss(el.fontFamily),
+  fontSize,
+  fontStyle: fontStyleCss(el),
+  align: el.align,
+  width,
+  padding: paddingFor(el, fontSize),
+  lineHeight: el.lineHeight,
+  letterSpacing: el.letterSpacing,
+  wrap: "word" as const,
+});
+
+export type TextConfig = ReturnType<typeof textConfigAt>;
+
+interface TextLayout {
+  config: TextConfig;
+  size: Size;
+  /** 자동 줄임을 켰는데 최소 크기로도 안 들어감 */
+  overflow: boolean;
 }
 
 /** 폭이 한 글자보다 좁으면 Konva가 글자를 통째로 안 그려서 최소 폭을 둔다 */
-export function textBoxWidth(el: TextElement): number | undefined {
+function safeWidth(el: TextElement, fontSize: number): number | undefined {
   if (el.width === undefined) return undefined;
-  return Math.max(Math.round(el.width), Math.ceil(el.fontSize * 1.2) + textPadding(el) * 2);
+  return Math.max(Math.round(el.width), Math.ceil(fontSize * 1.2) + paddingFor(el, fontSize) * 2);
 }
 
-/** 화면과 인쇄가 같은 값으로 글자를 놓도록 Konva.Text 속성을 한곳에서 만든다 */
-export function textConfig(el: TextElement) {
-  return {
-    text: el.text,
-    fontFamily: fontFamilyCss(el.fontFamily),
-    fontSize: el.fontSize,
-    fontStyle: fontStyleCss(el),
-    align: el.align,
-    width: textBoxWidth(el),
-    padding: textPadding(el),
-    lineHeight: el.lineHeight,
-    letterSpacing: el.letterSpacing,
-    wrap: "word" as const,
-  };
+const visibleLength = (text: string) => text.replace(/[\s\u00AD\u200B]/g, "").length;
+
+function fitsBox(el: TextElement, fontSize: number, width: number, maxLines: number): boolean {
+  const node = new Konva.Text(textConfigAt(el, fontSize, width));
+  const lines = node.textArr;
+  // 한 글자도 안 들어가는 폭이면 Konva가 나머지를 버린다. 줄 수만 보면 들어간 것으로 보인다
+  const complete =
+    lines.reduce((sum, line) => sum + visibleLength(line.text), 0) >= visibleLength(el.text);
+  node.destroy();
+  return complete && lines.length <= maxLines;
 }
 
-const MEASURE_LIMIT = 500;
-const measured = new Map<string, Size>();
-let measuredVersion = -1;
-
-function measureText(el: TextElement): Size {
-  // 글꼴이 새로 준비되면 전에 잰 크기는 틀린 값이다
-  if (measuredVersion !== assetsVersion()) {
-    measured.clear();
-    measuredVersion = assetsVersion();
+function layoutText(el: TextElement): TextLayout {
+  let config: TextConfig;
+  let overflow = false;
+  if (el.fit && el.width !== undefined) {
+    const { minFontSize, maxLines } = el.fit;
+    const width = Math.max(1, Math.round(el.width));
+    const fitted = fitFontSize(el.fontSize, minFontSize, (size) =>
+      fitsBox(el, size, width, Math.max(1, maxLines)),
+    );
+    overflow = fitted.overflow;
+    config = textConfigAt(el, fitted.fontSize, overflow ? safeWidth(el, fitted.fontSize) : width);
+  } else {
+    config = textConfigAt(el, el.fontSize, safeWidth(el, el.fontSize));
   }
-  const config = textConfig(el);
-  const key = JSON.stringify(config);
-  const cached = measured.get(key);
-  if (cached) return cached;
   const node = new Konva.Text(config);
   const size = {
     width: Math.max(1, Math.ceil(node.width())),
     height: Math.max(1, Math.ceil(node.height())),
   };
   node.destroy();
-  if (measured.size >= MEASURE_LIMIT) measured.clear();
-  measured.set(key, size);
-  return size;
+  return { config, size, overflow };
+}
+
+const LAYOUT_LIMIT = 5000;
+const layouts = new Map<string, TextLayout>();
+let layoutsVersion = -1;
+
+/** 화면, 인쇄, 검사가 모두 이 결과를 쓴다. 자동 줄임으로 정해진 글자 크기도 여기서만 나온다 */
+function textLayout(el: TextElement): TextLayout {
+  // 글꼴이 새로 준비되면 전에 잰 크기는 틀린 값이다
+  if (layoutsVersion !== assetsVersion()) {
+    layouts.clear();
+    layoutsVersion = assetsVersion();
+  }
+  const key = JSON.stringify([
+    el.text,
+    el.fontFamily,
+    el.fontSize,
+    el.fontWeight,
+    el.italic,
+    el.align,
+    el.width,
+    el.lineHeight,
+    el.letterSpacing,
+    el.invert,
+    el.fit?.minFontSize,
+    el.fit?.maxLines,
+  ]);
+  const cached = layouts.get(key);
+  if (cached) return cached;
+  const layout = layoutText(el);
+  if (layouts.size >= LAYOUT_LIMIT) layouts.clear();
+  layouts.set(key, layout);
+  return layout;
+}
+
+/** 실제로 그릴 Konva.Text 속성. 자동 줄임이 반영된 크기다 */
+export const textConfig = (el: TextElement): TextConfig => textLayout(el).config;
+
+export const textOverflows = (el: TextElement): boolean => textLayout(el).overflow;
+
+/** 막대 아래 글자가 차지하는 높이 */
+export const barcodeTextHeight = (el: BarcodeElement): number =>
+  el.showText ? Math.ceil(el.textSize * 1.2) : 0;
+
+/** 막대 아래 글자. 막대보다 넓으면 글자를 줄여 상자 밖으로 나가지 않게 한다 */
+export function barcodeTextConfig(el: BarcodeElement, text: string): TextConfig {
+  return textConfig({
+    id: el.id,
+    type: "text",
+    x: 0,
+    y: 0,
+    rotation: 0,
+    text,
+    fontFamily: DEFAULT_FONT,
+    fontSize: el.textSize,
+    fontWeight: 600,
+    italic: false,
+    align: "center",
+    width: localSize(el).width,
+    lineHeight: 1.2,
+    letterSpacing: 0,
+    invert: false,
+    fit: { minFontSize: 6, maxLines: 1 },
+  });
 }
 
 /** 회전하기 전 크기 */
 export function localSize(el: Exclude<LabelElement, LineElement>): Size {
   switch (el.type) {
     case "text":
-      return measureText(el);
+      return textLayout(el).size;
     case "qr": {
       const side = qrModuleCount(el) * el.moduleSize;
       return { width: side, height: side };
     }
+    case "barcode":
+      return {
+        width: barcodeModules(el) * Math.max(1, Math.round(el.moduleWidth)),
+        height: Math.max(1, Math.round(el.height)) + barcodeTextHeight(el),
+      };
     case "rect":
     case "image":
       return {

@@ -7,11 +7,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { elementBounds } from "@/editor";
-import { qrMatrix } from "@/editor/qr";
+import { checkDoc } from "@/editor";
 import { errorMessage } from "@/lib/error-message";
 import { dotsToMm, mmToDots } from "@/model/units";
 import type {
+  BarcodeElement,
+  BarcodeFormat,
   ImageElement,
   LabelElement,
   LineElement,
@@ -19,20 +20,21 @@ import type {
   RectElement,
   TextElement,
 } from "@/model/types";
-import { fillTemplate } from "@/model/vars";
+import { applyVars, fillTemplate } from "@/model/vars";
 import { useDocStore } from "@/store/doc-store";
 import { visibleBounds } from "./bounds";
 import { patchElement } from "./element-info";
-import { Field, LiveTextArea, MmField, NumberField } from "./fields";
+import { Field, MmField, NumberField } from "./fields";
 import { FontPicker } from "./font-picker";
 import { loadImageFile } from "./load-image";
+import { clamp } from "./number";
+import { TemplateField } from "./template-field";
+import { turnOnFit } from "./text-fit";
 
 interface FieldsProps<T extends LabelElement> {
   el: T;
   dpi: number;
 }
-
-const VAR_HELP = "{{이름}}처럼 쓰면 인쇄할 때 값을 바꿔 넣을 수 있습니다.";
 
 const WEIGHTS = [
   { value: "100", label: "아주 가늘게 (100)" },
@@ -50,6 +52,24 @@ const ECC_ITEMS = [
   { value: "Q", label: "Q - 높음 (25%)" },
   { value: "H", label: "H - 가장 높음 (30%)" },
 ];
+
+const FORMAT_ITEMS: { value: BarcodeFormat; label: string }[] = [
+  { value: "CODE128", label: "Code 128" },
+  { value: "EAN13", label: "EAN-13" },
+  { value: "EAN8", label: "EAN-8" },
+  { value: "UPC", label: "UPC-A" },
+  { value: "CODE39", label: "Code 39" },
+  { value: "ITF", label: "ITF (2 of 5)" },
+];
+
+const FORMAT_HELP: Record<BarcodeFormat, string> = {
+  CODE128: "영문, 숫자, 기호. 길이 제한이 없어 보통은 이것을 씁니다.",
+  EAN13: "숫자 12자리(마지막 검사 숫자는 자동) 또는 검사 숫자까지 13자리.",
+  EAN8: "숫자 7자리(마지막 검사 숫자는 자동) 또는 검사 숫자까지 8자리.",
+  UPC: "숫자 11자리(마지막 검사 숫자는 자동) 또는 검사 숫자까지 12자리.",
+  CODE39: "영문 대문자, 숫자, 빈칸과 - . $ / + %. 소문자는 대문자로 바뀝니다.",
+  ITF: "숫자만, 짝수 자리.",
+};
 
 function SwitchRow({
   label,
@@ -103,6 +123,18 @@ function SimpleSelect({
 
 export function TextFields({ el, dpi }: FieldsProps<TextElement>) {
   const set = (patch: Partial<TextElement>) => patchElement(el.id, patch);
+  const { fit } = el;
+  // 최소 크기가 글자 크기보다 크면 줄일 여지가 없어지므로 같이 내린다
+  const setFontSize = (fontSize: number) =>
+    set({
+      fontSize,
+      ...(fit && fit.minFontSize > fontSize ? { fit: { ...fit, minFontSize: fontSize } } : {}),
+    });
+  const setMinFontSize = (dots: number) => {
+    if (fit) set({ fit: { ...fit, minFontSize: clamp(dots, 1, el.fontSize) } });
+  };
+  /** 회전과 자동 줄임을 빼고 잰, 지금 보이는 내용의 크기 */
+  const naturalSize = () => visibleBounds({ ...el, rotation: 0, fit: undefined });
   const weight = String(el.fontWeight);
   const weights = WEIGHTS.some((w) => w.value === weight)
     ? WEIGHTS
@@ -110,31 +142,23 @@ export function TextFields({ el, dpi }: FieldsProps<TextElement>) {
 
   return (
     <div className="grid grid-cols-2 gap-2">
-      <Field label="내용" className="col-span-2">
-        <LiveTextArea
-          label="내용"
-          elementId={el.id}
-          value={el.text}
-          toPatch={(text) => ({ text })}
-        />
-        <p className="text-xs text-muted-foreground">{VAR_HELP}</p>
-      </Field>
+      <TemplateField elementId={el.id} value={el.text} toPatch={(text) => ({ text })} />
       <Field label="글꼴" className="col-span-2">
         <FontPicker value={el.fontFamily} onChange={(fontFamily) => set({ fontFamily })} />
       </Field>
       <NumberField
-        label="크기"
+        label={fit ? "최대 크기" : "크기"}
         unit="mm"
         step={0.5}
         value={dotsToMm(el.fontSize, dpi)}
-        onCommit={(mm) => set({ fontSize: Math.max(1, mmToDots(mm, dpi)) })}
+        onCommit={(mm) => setFontSize(Math.max(1, mmToDots(mm, dpi)))}
       />
       <NumberField
-        label="크기 (도트)"
+        label={fit ? "최대 크기 (도트)" : "크기 (도트)"}
         integer
         min={1}
         value={el.fontSize}
-        onCommit={(fontSize) => set({ fontSize })}
+        onCommit={setFontSize}
       />
       <Field label="굵기" className="col-span-2">
         <SimpleSelect
@@ -181,10 +205,13 @@ export function TextFields({ el, dpi }: FieldsProps<TextElement>) {
         label="폭 고정 (넘치면 줄바꿈)"
         checked={el.width !== undefined}
         onChange={(on) =>
-          set({
-            // 켤 때 보이던 크기에서 시작해야 글자가 갑자기 줄바꿈되지 않는다
-            width: on ? Math.max(1, elementBounds({ ...el, rotation: 0 }).width) : undefined,
-          })
+          set(
+            on
+              ? // 켤 때 보이던 크기에서 시작해야 글자가 갑자기 줄바꿈되지 않는다
+                { width: Math.max(1, naturalSize().width) }
+              : // 자동 줄임은 폭이 있어야 동작한다
+                { width: undefined, fit: undefined },
+          )
         }
       />
       {el.width !== undefined && (
@@ -196,6 +223,46 @@ export function TextFields({ el, dpi }: FieldsProps<TextElement>) {
           className="col-span-2"
           onCommit={(width) => set({ width })}
         />
+      )}
+      <SwitchRow
+        label="자동 줄임 (안 들어가면 글자를 작게)"
+        checked={fit !== undefined}
+        onChange={(on) =>
+          set(
+            on
+              ? turnOnFit(el, naturalSize(), useDocStore.getState().doc.label)
+              : { fit: undefined },
+          )
+        }
+      />
+      {fit && (
+        <>
+          <NumberField
+            label="최소 크기"
+            unit="mm"
+            step={0.5}
+            value={dotsToMm(fit.minFontSize, dpi)}
+            onCommit={(mm) => setMinFontSize(mmToDots(mm, dpi))}
+          />
+          <NumberField
+            label="최소 크기 (도트)"
+            integer
+            min={1}
+            max={el.fontSize}
+            value={fit.minFontSize}
+            onCommit={setMinFontSize}
+          />
+          <NumberField
+            label="최대 줄 수"
+            unit="줄"
+            integer
+            min={1}
+            max={50}
+            value={fit.maxLines}
+            className="col-span-2"
+            onCommit={(maxLines) => set({ fit: { ...fit, maxLines } })}
+          />
+        </>
       )}
       <NumberField
         label="줄 간격"
@@ -229,26 +296,16 @@ export function QrFields({ el, dpi }: FieldsProps<QrElement>) {
   const previewVars = useDocStore((s) => s.previewVars);
   const set = (patch: Partial<QrElement>) => patchElement(el.id, patch);
   const { width } = visibleBounds(el);
-  const drawable = qrMatrix({ ecc: el.ecc, content: fillTemplate(el.content, previewVars ?? {}) });
+  const qrContent = fillTemplate(el.content, previewVars ?? {});
 
   return (
     <div className="grid grid-cols-2 gap-2">
-      <Field label="내용" className="col-span-2">
-        <LiveTextArea
-          label="내용"
-          elementId={el.id}
-          value={el.content}
-          toPatch={(content) => ({ content })}
-        />
-        {!drawable && (
-          <p className="text-xs text-destructive">
-            {el.content
-              ? "내용이 너무 길어 QR을 만들 수 없습니다. 줄이거나 오류 복원 수준을 낮추세요."
-              : "내용이 비어 있어 QR이 인쇄되지 않습니다."}
-          </p>
-        )}
-        <p className="text-xs text-muted-foreground">{VAR_HELP}</p>
-      </Field>
+      <TemplateField elementId={el.id} value={el.content} toPatch={(content) => ({ content })} />
+      {!qrContent && (
+        <p className="col-span-2 text-xs text-destructive">
+          내용이 비어 있어 QR이 인쇄되지 않습니다.
+        </p>
+      )}
       <NumberField
         label="칸 크기"
         hint={`${dotsToMm(el.moduleSize, dpi)}mm`}
@@ -275,6 +332,86 @@ export function QrFields({ el, dpi }: FieldsProps<QrElement>) {
       </Field>
       <p className="col-span-2 text-xs text-muted-foreground">
         잘 읽히려면 QR 둘레를 4칸({dotsToMm(el.moduleSize * 4, dpi)}mm) 이상 비워 두세요.
+      </p>
+    </div>
+  );
+}
+
+export function BarcodeFields({ el, dpi }: FieldsProps<BarcodeElement>) {
+  const doc = useDocStore((s) => s.doc);
+  const previewVars = useDocStore((s) => s.previewVars);
+  const set = (patch: Partial<BarcodeElement>) => patchElement(el.id, patch);
+  const { width } = visibleBounds({ ...el, rotation: 0 });
+  // 형식에 안 맞는 값은 자리표시 크기라 폭을 보여 주면 실제 폭으로 오해한다
+  const invalid = checkDoc(applyVars({ ...doc, elements: [el] }, previewVars ?? {})).some(
+    (issue) => (issue.kind as string) === "barcode-invalid",
+  );
+
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <TemplateField
+        label="값"
+        elementId={el.id}
+        value={el.value}
+        // Code 128은 줄바꿈도 막대로 바꾸므로 실수로 친 Enter가 값에 섞이지 않게 한다
+        toPatch={(value) => ({ value: value.replace(/[\r\n]+/g, "") })}
+      />
+      <Field label="형식" className="col-span-2">
+        <SimpleSelect
+          label="형식"
+          items={FORMAT_ITEMS}
+          value={el.format}
+          onChange={(format) => set({ format: format as BarcodeFormat })}
+        />
+        <p className="text-xs text-muted-foreground">{FORMAT_HELP[el.format]}</p>
+      </Field>
+      <NumberField
+        label="막대 폭"
+        hint={`${dotsToMm(el.moduleWidth, dpi)}mm`}
+        unit="도트"
+        integer
+        min={1}
+        max={50}
+        value={el.moduleWidth}
+        onCommit={(moduleWidth) => set({ moduleWidth })}
+      />
+      <Field label="전체 폭">
+        <output className="flex h-7 items-center text-sm tabular-nums">
+          {invalid ? (
+            "-"
+          ) : (
+            <>
+              {dotsToMm(width, dpi)}mm
+              <span className="ml-1 text-xs text-muted-foreground">({width}도트)</span>
+            </>
+          )}
+        </output>
+      </Field>
+      <MmField
+        label="막대 높이"
+        dots={el.height}
+        dpi={dpi}
+        minDots={1}
+        className="col-span-2"
+        onCommit={(height) => set({ height })}
+      />
+      <SwitchRow
+        label="막대 아래에 값 표시"
+        checked={el.showText}
+        onChange={(showText) => set({ showText })}
+      />
+      {el.showText && (
+        <MmField
+          label="글자 크기"
+          dots={el.textSize}
+          dpi={dpi}
+          minDots={1}
+          className="col-span-2"
+          onCommit={(textSize) => set({ textSize })}
+        />
+      )}
+      <p className="col-span-2 text-xs text-muted-foreground">
+        잘 읽히려면 좌우를 {dotsToMm(el.moduleWidth * 10, dpi)}mm 이상 비워 두세요.
       </p>
     </div>
   );

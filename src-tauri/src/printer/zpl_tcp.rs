@@ -8,8 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{PrinterDriver, PrinterStatus};
-use crate::{mono::MonoBitmap, zpl};
+use super::{PrintJob, PrinterDriver, PrinterStatus};
+use crate::zpl;
 
 const STX: u8 = 0x02;
 const ETX: u8 = 0x03;
@@ -120,17 +120,17 @@ impl PrinterDriver for ZplTcp {
         })
     }
 
-    fn print(&self, pages: &[MonoBitmap], copies: u32) -> Result<(), String> {
-        let total = pages.len();
+    fn print(&self, jobs: &[PrintJob]) -> Result<(), String> {
+        let total = jobs.len();
         let mut stream = self.connect().map_err(|e| {
             format!(
                 "{} {total}장 중 1번째 장부터 보내지 못했습니다.",
                 connect_message(&e)
             )
         })?;
-        for (index, page) in pages.iter().enumerate() {
+        for (index, job) in jobs.iter().enumerate() {
             stream
-                .write_all(zpl::encode(page, copies).as_bytes())
+                .write_all(zpl::encode(&job.bitmap, job.copies).as_bytes())
                 .map_err(|e| send_message(&e, index + 1, total))?;
         }
         finish(&mut stream, self.timeouts.drain).map_err(|e| send_message(&e, total, total))
@@ -293,6 +293,7 @@ mod tests {
     use std::{net::TcpListener, thread::JoinHandle};
 
     use super::*;
+    use crate::mono::MonoBitmap;
 
     const READY: &[u8] = b"\x02030,0,0,0160,000,0,0,0,000,0,0,0\x03\r\n\
         \x02000,0,0,0,1,2,4,0,00000000,1,000\x03\r\n\x021234,0\x03\r\n";
@@ -327,6 +328,10 @@ mod tests {
         let mut buf = vec![0; expected.len()];
         stream.read_exact(&mut buf).unwrap();
         assert_eq!(buf, expected);
+    }
+
+    fn job(bitmap: MonoBitmap, copies: u32) -> PrintJob {
+        PrintJob { bitmap, copies }
     }
 
     fn page(byte: u8) -> MonoBitmap {
@@ -432,11 +437,13 @@ mod tests {
             stream.read_to_string(&mut received).unwrap();
             received
         });
-        driver.print(&[page(0xF0), page(0x0F)], 3).unwrap();
+        driver
+            .print(&[job(page(0xF0), 3), job(page(0x0F), 1)])
+            .unwrap();
         assert_eq!(
             server.join().unwrap(),
             "^XA^PW8^LL1^LH0,0^FO0,0^GFA,1,1,1,F0^FS^PQ3^XZ\
-             ^XA^PW8^LL1^LH0,0^FO0,0^GFA,1,1,1,0F^FS^PQ3^XZ"
+             ^XA^PW8^LL1^LH0,0^FO0,0^GFA,1,1,1,0F^FS^PQ1^XZ"
         );
     }
 
@@ -453,7 +460,9 @@ mod tests {
             height: 16_000,
             data: vec![0; 16_000_000],
         };
-        let error = driver.print(&[page(0xFF), big], 1).unwrap_err();
+        let error = driver
+            .print(&[job(page(0xFF), 1), job(big, 1)])
+            .unwrap_err();
         release.send(()).unwrap();
         server.join().unwrap();
         assert!(error.contains("2장 중 2번째 장"), "{error}");
@@ -465,7 +474,7 @@ mod tests {
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             listener.local_addr().unwrap().port()
         };
-        let error = driver(port).print(&[page(0xFF)], 1).unwrap_err();
+        let error = driver(port).print(&[job(page(0xFF), 1)]).unwrap_err();
         assert!(error.contains("1번째 장"), "{error}");
     }
 }

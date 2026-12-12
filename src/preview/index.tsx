@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RecordNavigator } from "@/data";
 import { renderDocToPng } from "@/editor";
 import { safeFileName } from "@/file/file-name";
 import { exportZpl } from "@/ipc/commands";
@@ -14,9 +15,11 @@ import { errorMessage } from "@/lib/error-message";
 import type { LabelDoc } from "@/model/types";
 import { dotsToMm } from "@/model/units";
 import { applyVars, collectVars } from "@/model/vars";
+import { useDataStore } from "@/store/data-store";
 import { useDocStore } from "@/store/doc-store";
 import { dataUrlToBytes, renderMono } from "./mono";
 import { MonoImage } from "./mono-image";
+import { PrintRotationNote } from "./print-rotation-note";
 import { useMonoPreview } from "./use-mono-preview";
 
 // 화면에 떠 있는 그림은 디바운스만큼 늦을 수 있어, 저장할 때 지금 문서로 다시 그린다
@@ -39,7 +42,7 @@ async function saveZpl(doc: LabelDoc): Promise<boolean> {
     filters: [{ name: "ZPL", extensions: ["zpl"] }],
   });
   if (!path) return false;
-  await writeTextFile(path, await exportZpl(await renderDocToPng(doc), doc.mono));
+  await writeTextFile(path, await exportZpl(await renderDocToPng(doc, { forPrint: true }), doc.mono));
   return true;
 }
 
@@ -47,6 +50,7 @@ export function PreviewPane() {
   const doc = useDocStore((s) => s.doc);
   const previewVars = useDocStore((s) => s.previewVars);
   const setPreviewVars = useDocStore((s) => s.setPreviewVars);
+  const hasTable = useDataStore((s) => s.table !== null);
   const filled = React.useMemo(
     () => (previewVars ? applyVars(doc, previewVars) : doc),
     [doc, previewVars],
@@ -82,6 +86,7 @@ export function PreviewPane() {
         <h2 className="font-medium">인쇄 미리보기</h2>
         {loading && <Loader2Icon className="size-3.5 animate-spin text-muted-foreground" />}
       </div>
+      <RecordNavigator />
 
       <div className="flex min-h-24 items-center justify-center rounded-md bg-muted p-2">
         {error ? (
@@ -107,8 +112,9 @@ export function PreviewPane() {
         도트)
         {result && `, 검정 ${(result.blackRatio * 100).toFixed(1)}%`}
       </p>
+      <PrintRotationNote label={doc.label} />
 
-      {vars.length > 0 && (
+      {!hasTable && vars.length > 0 && (
         <div className="flex max-h-28 flex-col gap-1 overflow-auto">
           {vars.map((name) => (
             <Label key={name} className="grid grid-cols-[5rem_1fr] gap-2 text-xs font-normal">

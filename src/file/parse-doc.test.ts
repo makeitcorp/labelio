@@ -4,7 +4,7 @@ import type { ElementType, LabelDoc } from "@/model/types";
 import { fileTitle, safeFileName } from "./file-name";
 import { parseLabelDoc, serializeLabelDoc } from "./parse-doc";
 
-const TYPES: ElementType[] = ["text", "qr", "line", "rect", "image"];
+const TYPES: ElementType[] = ["text", "qr", "line", "rect", "image", "barcode"];
 
 function fullDoc(): LabelDoc {
   return { ...newDoc(), elements: TYPES.map((t, i) => newElement(t, i * 10, 5)) };
@@ -28,6 +28,32 @@ describe("parseLabelDoc", () => {
     expect(parseLabelDoc(serializeLabelDoc(doc))).toEqual(doc);
   });
 
+  it("자동 줄임과 데이터 연결을 지킨다", () => {
+    const doc = fullDoc();
+    doc.elements[0] = { ...doc.elements[0], width: 200, fit: { minFontSize: 12, maxLines: 2 } } as any;
+    doc.merge = { columnOf: { 이름: "성명" }, copiesColumn: "장수" };
+    expect(parseLabelDoc(serializeLabelDoc(doc))).toEqual(doc);
+    doc.merge = { columnOf: {} };
+    expect(parseLabelDoc(serializeLabelDoc(doc))).toEqual(doc);
+  });
+
+  it("잘못된 자동 줄임과 데이터 연결은 거절한다", () => {
+    expect(broken((d) => (d.elements[0].fit = { minFontSize: "작게", maxLines: 1 }))).toThrow("minFontSize");
+    expect(broken((d) => (d.elements[0].fit = true))).toThrow("자동 줄임");
+    expect(broken((d) => (d.merge = {}))).toThrow("데이터 연결");
+    expect(broken((d) => (d.merge = { columnOf: { 이름: 1 } }))).toThrow("이름 값");
+    expect(broken((d) => (d.merge = { columnOf: {}, copiesColumn: 3 }))).toThrow("copiesColumn");
+  });
+
+  it("인쇄 방향을 지키고 잘못된 방향과 바코드 종류는 거절한다", () => {
+    const doc = fullDoc();
+    doc.label = { ...doc.label, printRotation: 270 };
+    expect(parseLabelDoc(serializeLabelDoc(doc))).toEqual(doc);
+    expect(broken((d) => (d.label.printRotation = 45))).toThrow("printRotation");
+    expect(broken((d) => (d.elements[5].format = "QR"))).toThrow("6번째 요소의 format");
+    expect(broken((d) => delete d.elements[5].value)).toThrow("value");
+  });
+
   it("JSON이 아니거나 다른 JSON이면 거절한다", () => {
     expect(() => parseLabelDoc("{")).toThrow("깨졌습니다");
     expect(() => parseLabelDoc("[]")).toThrow("라벨리오");
@@ -42,7 +68,7 @@ describe("parseLabelDoc", () => {
     expect(broken((d) => (d.label.heightDots = 1e9))).toThrow("heightDots");
     expect(broken((d) => delete d.mono)).toThrow("흑백 변환");
     expect(broken((d) => (d.elements = {}))).toThrow("요소 목록");
-    expect(broken((d) => (d.elements[1].type = "barcode"))).toThrow("2번째 요소");
+    expect(broken((d) => (d.elements[1].type = "circle"))).toThrow("2번째 요소");
     expect(broken((d) => delete d.elements[0].text)).toThrow("1번째 요소의 text");
     expect(broken((d) => (d.elements[0].x = "10"))).toThrow("x 값");
     expect(broken((d) => (d.elements[0].rotation = 45))).toThrow("rotation");
@@ -58,7 +84,7 @@ describe("parseLabelDoc", () => {
     d.elements[1].id = d.elements[0].id;
     const parsed = parseLabelDoc(JSON.stringify(d));
     expect(parsed.elements[0].x).toBe(4);
-    expect(new Set(parsed.elements.map((e) => e.id)).size).toBe(5);
+    expect(new Set(parsed.elements.map((e) => e.id)).size).toBe(TYPES.length);
   });
 });
 

@@ -65,13 +65,62 @@ export const deletePrinter = (id: string) => invoke<void>("delete_printer", { id
 export const printerStatus = (id: string) =>
   invoke<PrinterStatus>("printer_status", { id });
 
-/** pages: 라벨 한 장마다 PNG data URL 하나. 각 장을 copies번씩 인쇄 */
-export const printLabels = (
-  printerId: string,
-  pages: string[],
-  options: MonoOptions,
-  copies: number,
-) => invoke<PrintResult>("print_labels", { printerId, pages, options, copies });
+export interface PrintPage {
+  /** 이 장의 PNG data URL */
+  pngDataUrl: string;
+  /** 이 장을 몇 번 찍을지 (1~999) */
+  copies: number;
+}
+
+/** pages 순서대로 인쇄한다. 장마다 copies번씩 */
+export const printLabels = (printerId: string, pages: PrintPage[], options: MonoOptions) =>
+  invoke<PrintResult>("print_labels", { printerId, pages, options });
+
+export type TableEncoding = "utf-8" | "euc-kr" | "utf-16le" | "utf-16be";
+export type TableDelimiter = "," | "\t" | ";" | "|";
+
+export interface TableReadOptions {
+  /** 엑셀 시트 이름. 없으면 첫 시트 */
+  sheet?: string;
+  /** 없으면 자동 (BOM -> UTF-8 -> CP949 순서) */
+  encoding?: TableEncoding;
+  /** 없으면 자동 */
+  delimiter?: TableDelimiter;
+  /** 첫 줄이 머리글인지. 없으면 true */
+  headerRow?: boolean;
+  /** 머리글 앞에서 건너뛸 줄 수. 없으면 0 */
+  skipRows?: number;
+}
+
+export interface TableRead {
+  path: string;
+  fileName: string;
+  kind: "csv" | "excel";
+  /** 엑셀의 시트 이름들. CSV면 빈 배열 */
+  sheets: string[];
+  /** 실제로 읽은 설정 */
+  sheet: string | null;
+  encoding: TableEncoding | null;
+  delimiter: TableDelimiter | null;
+  headerRow: boolean;
+  skipRows: number;
+  /** 열 이름. 빈 이름·중복 이름은 "열 3"처럼 구분해서 돌려준다 */
+  columns: string[];
+  /** 전부 문자열. 모든 행의 칸 수는 columns와 같다 */
+  rows: string[][];
+  /** 파일의 전체 행 수 (rows가 잘렸으면 이보다 작다) */
+  totalRows: number;
+  truncated: boolean;
+  /** 사용자에게 보여 줄 주의 사항 (앞자리 0이 사라졌을 수 있음 등) */
+  warnings: string[];
+}
+
+/** Rust가 파일 선택창을 연다. 고른 경로만 readTable로 읽을 수 있다. 취소하면 null */
+export const pickTableFile = () => invoke<string | null>("pick_table_file");
+
+/** pickTableFile로 고른 경로가 아니면 오류 */
+export const readTable = (path: string, options: TableReadOptions) =>
+  invoke<TableRead>("read_table", { path, options });
 
 /** 이 컴퓨터에 깔린 글꼴 이름 (정렬됨, 중복 없음) */
 export const listFonts = () => invoke<string[]>("list_fonts");

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
+import { DataControls } from "@/data";
 import { FileControls } from "@/file";
 import { dotsToMm } from "@/model/units";
 import { PrintControls } from "@/print";
@@ -105,6 +106,7 @@ export function TopBar() {
       <DocName />
       <div className="flex shrink-0 items-center gap-1">
         <FileControls />
+        <DataControls />
       </div>
       <Divider />
       <LabelSizeButton />

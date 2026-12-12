@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { newDoc, newElement } from "../model/defaults";
-import type { LineElement, QrElement, RectElement, Rotation } from "../model/types";
+import type { BarcodeElement, BarcodeFormat, LineElement, QrElement, RectElement, Rotation } from "../model/types";
+import { barcodeCode, barcodeProblem } from "./barcode";
+import { checkDoc } from "./check";
+import { fitFontSize } from "./fit";
 import { elementBounds, groupOrigin, hitTest, linePolygon, localSize } from "./geometry";
 import { darkRuns, qrMatrix } from "./qr";
 import { handlesFor, resizeElement } from "./resize";
+import { addRotation, printTransform, rotateElement } from "./rotate";
 import { activeGuides, snapLines, snapMove } from "./snap";
 import { clampView, fitView, toLabel, toScreen, zoomAt } from "./view";
 
@@ -225,5 +229,192 @@ describe("clampView", () => {
   it("영역이 줄어들면 다시 안으로 들어온다", () => {
     const v = { scale: 1, x: 312, y: 272 };
     expect(clampView(v, { width: 500, height: 340 }, label)).toEqual({ scale: 1, x: 12, y: 12 });
+  });
+});
+
+describe("fitFontSize", () => {
+  it("원래 크기에서 들어가면 한 번만 재고 그대로 쓴다", () => {
+    let calls = 0;
+    const fits = () => {
+      calls += 1;
+      return true;
+    };
+    expect(fitFontSize(40, 10, fits)).toEqual({ fontSize: 40, overflow: false });
+    expect(calls).toBe(1);
+  });
+
+  it("들어가는 가장 큰 크기를 고른다", () => {
+    for (let limit = 10; limit < 40; limit++) {
+      expect(fitFontSize(40, 10, (s) => s <= limit)).toEqual({ fontSize: limit, overflow: false });
+    }
+  });
+
+  it("최소 크기로도 안 들어가면 최소 크기와 넘침을 돌려준다", () => {
+    expect(fitFontSize(40, 10, () => false)).toEqual({ fontSize: 10, overflow: true });
+  });
+
+  it("최소가 최대보다 크면 최대를 넘겨 키우지 않는다", () => {
+    expect(fitFontSize(20, 50, () => false)).toEqual({ fontSize: 20, overflow: true });
+  });
+});
+
+describe("checkDoc", () => {
+  const check = (...elements: Parameters<typeof elementBounds>[0][]) =>
+    checkDoc({ ...newDoc(), elements });
+
+  it("라벨에 딱 맞는 요소는 통과하고 1도트라도 나가면 경고다", () => {
+    const full = rect({ x: 0, y: 0, width: 480, height: 320 });
+    expect(check(full)).toEqual([]);
+    expect(check({ ...full, width: 481 })).toMatchObject([
+      { elementId: full.id, kind: "outside-label", blocking: false },
+    ]);
+    expect(check({ ...full, x: -1 })).toHaveLength(1);
+  });
+
+  it("너무 긴 QR은 막고, 빈 QR과 숨긴 요소는 보지 않는다", () => {
+    const long = "가".repeat(3000);
+    expect(check(qr({ content: long }))).toMatchObject([{ kind: "qr-too-long", blocking: true }]);
+    expect(check(qr({ content: long, hidden: true }))).toEqual([]);
+    expect(check(qr({ content: "", x: 9999 }))).toEqual([]);
+  });
+
+  it("빈 그림은 경고다", () => {
+    expect(check(newElement("image", 0, 0))).toMatchObject([
+      { kind: "image-missing", blocking: false },
+    ]);
+  });
+});
+
+describe("바코드", () => {
+  const barcode = (patch: Partial<BarcodeElement> = {}) =>
+    ({ ...newElement("barcode", 10, 20), ...patch }) as BarcodeElement;
+  const code = (format: BarcodeFormat, value: string) => barcodeCode({ format, value });
+
+  it("양옆 빈칸 없이 막대로 시작해 막대로 끝난다", () => {
+    for (const [format, value] of [
+      ["CODE128", "ABC-12345"],
+      ["EAN13", "5901234123457"],
+      ["EAN8", "96385074"],
+      ["UPC", "123456789012"],
+      ["CODE39", "ABC-1"],
+      ["ITF", "1234"],
+    ] as const) {
+      const c = code(format, value)!;
+      const last = c.bars[c.bars.length - 1];
+      expect(c.bars[0].start).toBe(0);
+      expect(last.start + last.length).toBe(c.modules);
+    }
+    expect(code("EAN13", "5901234123457")!.modules).toBe(95);
+    expect(code("EAN8", "96385074")!.modules).toBe(67);
+    expect(code("UPC", "123456789012")!.modules).toBe(95);
+  });
+
+  it("검사 숫자가 빠진 값은 붙여서 만들고, 틀린 값은 거절한다", () => {
+    expect(code("EAN13", "590123412345")).toEqual(code("EAN13", "5901234123457"));
+    expect(code("EAN13", "590123412345")!.text).toBe("5901234123457");
+    expect(code("EAN8", "9638507")!.text).toBe("96385074");
+    expect(code("UPC", "12345678901")!.text).toBe("123456789012");
+    expect(code("EAN13", "5901234123450")).toBeNull();
+  });
+
+  it("형식에 없는 글자는 다른 값으로 바꾸지 않고 거절한다", () => {
+    expect(code("CODE128", "가나")).toBeNull();
+    expect(code("CODE128", "\u00c8")).toBeNull();
+    expect(code("CODE39", "A*B")).toBeNull();
+    expect(code("ITF", "123")).toBeNull();
+  });
+
+  it("폭은 칸 수 x 막대 폭, 높이는 막대와 글자의 합이다", () => {
+    const el = barcode({ format: "EAN13", value: "5901234123457", moduleWidth: 3, height: 80 });
+    expect(elementBounds({ ...el, showText: false })).toMatchObject({ width: 285, height: 80 });
+    expect(elementBounds({ ...el, textSize: 20 })).toMatchObject({ width: 285, height: 104 });
+    expect(elementBounds({ ...el, showText: false, rotation: 90 })).toMatchObject({
+      width: 80,
+      height: 285,
+    });
+  });
+
+  it("가로로 끌면 막대 폭만 정수로, 세로로 끌면 높이만 바뀐다", () => {
+    const el = barcode({ format: "EAN13", value: "5901234123457", moduleWidth: 2, height: 80 });
+    expect(resizeElement(el, handle(el, "e"), 40, 0, free)).toMatchObject({
+      moduleWidth: 2,
+      height: 80,
+    });
+    expect(resizeElement(el, handle(el, "e"), 60, 0, free)).toMatchObject({
+      moduleWidth: 3,
+      height: 80,
+    });
+    expect(resizeElement(el, handle(el, "s"), 0, 25, free)).toMatchObject({
+      moduleWidth: 2,
+      height: 105,
+    });
+    const turned = { ...el, rotation: 90 as const };
+    expect(resizeElement(turned, handle(turned, "s"), 0, 95, free)).toMatchObject({
+      moduleWidth: 3,
+      height: 80,
+    });
+    const patch = resizeElement(el, handle(el, "w"), -95, 0, free);
+    expect(patch.x).toBe(el.x - 95);
+  });
+
+  it("안 맞는 값은 막고, 얇은 막대는 경고, 빈 값은 넘어간다", () => {
+    const check = (el: BarcodeElement) => checkDoc({ ...newDoc(), elements: [el] });
+    expect(check(barcode())).toEqual([]);
+    expect(check(barcode({ format: "EAN13", value: "12" }))).toMatchObject([
+      { kind: "barcode-invalid", blocking: true },
+    ]);
+    expect(check(barcode({ moduleWidth: 1 }))).toMatchObject([
+      { kind: "barcode-thin", blocking: false },
+    ]);
+    expect(check(barcode({ value: " " }))).toEqual([]);
+  });
+
+  it("안 채운 변수와 잘못된 값을 구분한다", () => {
+    expect(barcodeProblem({ format: "EAN13", value: "{{코드}}" })?.pending).toBe(true);
+    expect(barcodeProblem({ format: "EAN13", value: "12" })?.pending).toBe(false);
+  });
+});
+
+describe("회전", () => {
+  const center = (b: ReturnType<typeof elementBounds>) => [b.x + b.width / 2, b.y + b.height / 2];
+
+  it("상자 가운데가 반 도트 안에서 제자리다", () => {
+    for (const el of [rect(), rect({ width: 101 }), line(), line({ dx: 30, dy: -51 })]) {
+      for (const rotation of [90, 180, 270] as Rotation[]) {
+        const after = { ...el, ...rotateElement(el, rotation) } as typeof el;
+        const [bx, by] = center(elementBounds(el));
+        const [ax, ay] = center(elementBounds(after));
+        expect(Math.abs(ax - bx)).toBeLessThanOrEqual(0.5);
+        expect(Math.abs(ay - by)).toBeLessThanOrEqual(0.5);
+        expect(Number.isInteger(after.x) && Number.isInteger(after.y)).toBe(true);
+      }
+    }
+  });
+
+  it("폭과 높이 차가 홀수여도 네 번 돌리면 처음 자리다", () => {
+    for (const step of [90, -90]) {
+      let el = rect({ width: 101, height: 40 });
+      const start = el;
+      for (let i = 0; i < 4; i++) {
+        el = { ...el, ...rotateElement(el, addRotation(el.rotation, step)) };
+      }
+      expect(el).toEqual(start);
+    }
+  });
+
+  it("인쇄 방향 변환은 네 모서리를 시계 방향으로 옮긴다", () => {
+    const size = { width: 480, height: 320 };
+    const move = (rotation: Rotation, x: number, y: number) => {
+      const [a, b, c, d, e, f] = printTransform(rotation, size).matrix;
+      return [a * x + c * y + e, b * x + d * y + f];
+    };
+    expect(printTransform(90, size)).toMatchObject({ width: 320, height: 480 });
+    expect(printTransform(180, size)).toMatchObject({ width: 480, height: 320 });
+    // 원래 왼쪽 위 모서리가 90도면 오른쪽 위, 180도면 오른쪽 아래, 270도면 왼쪽 아래
+    expect(move(90, 0, 0)).toEqual([320, 0]);
+    expect(move(180, 0, 0)).toEqual([480, 320]);
+    expect(move(270, 0, 0)).toEqual([0, 480]);
+    expect(move(90, 480, 320)).toEqual([0, 480]);
+    expect(move(270, 480, 320)).toEqual([320, 0]);
   });
 });
