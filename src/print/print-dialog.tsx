@@ -48,7 +48,7 @@ export function PrintDialog({ open, onOpenChange, ...props }: Props) {
   };
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-auto sm:max-w-2xl">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>인쇄</DialogTitle>
           <DialogDescription>{props.printer.name}(으)로 보냅니다.</DialogDescription>
@@ -152,65 +152,79 @@ function PrintBody({
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="flex min-h-32 items-center justify-center rounded-md bg-muted p-3">
-        {preview.error ? (
-          <p role="alert" className="text-center break-all text-destructive">
-            {preview.error}
-          </p>
-        ) : preview.result ? (
-          <MonoImage preview={preview.result} className="h-auto max-h-56 w-auto max-w-full" />
-        ) : (
-          <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
+    <div className="flex min-h-0 min-w-0 flex-col gap-4">
+      {/* 창이 낮아도 장수와 인쇄 버튼은 늘 보이게 가운데만 스크롤한다 */}
+      <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 *:shrink-0">
+        <div className="flex min-h-20 items-center justify-center rounded-md bg-muted p-3">
+          {preview.error ? (
+            <p role="alert" className="text-center break-all text-destructive">
+              {preview.error}
+            </p>
+          ) : preview.result ? (
+            <MonoImage preview={preview.result} className="h-auto max-h-[min(14rem,25vh)] w-auto max-w-full" />
+          ) : (
+            <Loader2Icon className="size-5 animate-spin text-muted-foreground" />
+          )}
+        </div>
+
+        {vars.length > 0 && (
+          <RowsEditor
+            vars={vars}
+            rows={rows}
+            onChange={setRows}
+            activeIndex={activeIndex}
+            onActivate={setActiveIndex}
+            disabled={busy}
+          />
+        )}
+
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <span className="min-w-0 flex-1 truncate">
+            프린터 상태:{" "}
+            {statusState.loading
+              ? "확인하는 중"
+              : (statusState.error ?? statusState.status?.message ?? "모름")}
+          </span>
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={statusState.loading || busy}
+            onClick={onRefreshStatus}
+          >
+            <RefreshCwIcon />
+            다시 확인
+          </Button>
+        </div>
+
+        {warnings.length > 0 && (
+          <ul className="flex flex-col gap-1 rounded-md bg-destructive/10 p-2 text-xs text-destructive">
+            {warnings.map((w) => (
+              <li key={w} className="flex gap-1.5">
+                <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+                {w}
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
-      {vars.length > 0 && (
-        <RowsEditor
-          vars={vars}
-          rows={rows}
-          onChange={setRows}
-          activeIndex={activeIndex}
-          onActivate={setActiveIndex}
-          disabled={busy}
-        />
-      )}
-
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate">
-          프린터 상태:{" "}
-          {statusState.loading
-            ? "확인하는 중"
-            : (statusState.error ?? statusState.status?.message ?? "모름")}
-        </span>
-        <Button
-          variant="ghost"
-          size="xs"
-          disabled={statusState.loading || busy}
-          onClick={onRefreshStatus}
-        >
-          <RefreshCwIcon />
-          다시 확인
-        </Button>
-      </div>
-
-      {warnings.length > 0 && (
-        <ul className="flex flex-col gap-1 rounded-md bg-destructive/10 p-2 text-xs text-destructive">
-          {warnings.map((w) => (
-            <li key={w} className="flex gap-1.5">
-              <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-              {w}
-            </li>
-          ))}
-        </ul>
-      )}
       {printError && (
-        <p role="alert" className="rounded-md bg-destructive/10 p-2 break-all text-destructive">
+        <p
+          role="alert"
+          className="max-h-20 shrink-0 overflow-y-auto rounded-md bg-destructive/10 p-2 break-all text-destructive"
+        >
           {printError}
         </p>
       )}
 
-      <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border pt-4">
+        {/* 경고 목록이 스크롤 아래에 가려져 있어도 누르기 전에 알 수 있게 한다 */}
+        {warnings.length > 0 && (
+          <span className="mr-auto flex items-center gap-1 text-xs text-destructive">
+            <TriangleAlertIcon className="size-3.5" />
+            경고 {warnings.length}건
+          </span>
+        )}
         <Label htmlFor="print-copies">{vars.length > 0 ? "줄마다 장수" : "장수"}</Label>
         <Input
           id="print-copies"
@@ -237,7 +251,7 @@ function PrintBody({
         </Button>
       </div>
       {copies === null && (
-        <p className="text-right text-xs text-destructive">장수는 1~{MAX_COPIES}로 넣어 주세요.</p>
+        <p className="shrink-0 text-right text-xs text-destructive">장수는 1~{MAX_COPIES}로 넣어 주세요.</p>
       )}
     </div>
   );

@@ -39,7 +39,7 @@ export function PrinterManager({ open, onOpenChange, ...props }: Props) {
   const locked = React.useRef(false);
   return (
     <Dialog open={open} onOpenChange={(next) => (next || !locked.current) && onOpenChange(next)}>
-      <DialogContent className="max-h-[85vh] overflow-auto sm:max-w-md">
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-md">
         <DialogHeader>
           <DialogTitle>프린터 관리</DialogTitle>
           <DialogDescription>네트워크에 연결된 ZPL 프린터(Zebra 등)를 등록합니다.</DialogDescription>
@@ -109,13 +109,13 @@ function ManagerBody({
 
   if (editingId === null) {
     return (
-      <div className="flex flex-col gap-2">
+      <div className="flex min-h-0 flex-col gap-2">
         {printers.length === 0 && (
           <p className="py-4 text-center text-muted-foreground">등록한 프린터가 없습니다.</p>
         )}
-        <ul className="flex flex-col divide-y divide-border">
+        <ul className="flex min-h-0 flex-col overflow-y-auto divide-y divide-border">
           {printers.map((p) => (
-            <li key={p.id} className="flex items-center gap-1 py-2">
+            <li key={p.id} className="flex shrink-0 items-center gap-1 py-2">
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{p.name}</p>
                 <p className="truncate text-xs text-muted-foreground">
@@ -152,7 +152,7 @@ function ManagerBody({
   const dpiOptions = DPI_OPTIONS.includes(form.dpi) ? DPI_OPTIONS : [form.dpi, ...DPI_OPTIONS];
 
   return (
-    <form className="flex flex-col gap-3" onSubmit={submit}>
+    <form className="-mx-1 flex min-h-0 flex-col gap-3 overflow-y-auto px-1 pb-1 *:shrink-0" onSubmit={submit}>
       <div className="grid gap-1.5">
         <Label htmlFor="printer-name">이름</Label>
         <Input
