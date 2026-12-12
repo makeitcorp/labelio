@@ -13,7 +13,7 @@
 | 모바일 | 없음 | 시작하지 않음 |
 | 메모리 | `src/platform/memory.ts` | 테스트용 |
 
-브라우저에서는 Web Bluetooth, Web Serial, WebUSB로 프린터에 연결하거나 명령을 파일로 내려받습니다. 님봇은 niimbluelib 라이브러리를 씁니다. 깔린 글꼴 목록은 없고, 네트워크 프린터에는 연결할 수 없습니다.
+브라우저에서는 Web Bluetooth, Web Serial, WebUSB로 프린터에 연결하거나 명령을 파일로 내려받습니다. 님봇은 niimbluelib 라이브러리를 씁니다. 표 파일은 읽을 때 메모리를 많이 써서 10MB(터치 기기는 5MB)까지 열 수 있습니다. 데스크톱 앱은 50MB까지입니다. 깔린 글꼴 목록은 없고, 네트워크 프린터에는 연결할 수 없습니다.
 
 ## 할 수 있는 일 (capabilities)
 

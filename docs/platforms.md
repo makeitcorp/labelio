@@ -13,7 +13,7 @@ The editor screens do not know what they run on. Everything they need from outsi
 | Mobile | None | Not started |
 | Memory | `src/platform/memory.ts` | For tests only |
 
-In a browser, printers are connected through Web Bluetooth, Web Serial or WebUSB, or the commands are downloaded as a file. Niimbot printers use the niimbluelib library. The list of installed fonts is missing, and network printers cannot be reached.
+In a browser, printers are connected through Web Bluetooth, Web Serial or WebUSB, or the commands are downloaded as a file. Niimbot printers use the niimbluelib library. Table files can be up to 10 MB (5 MB on touch devices), because reading them takes a lot of memory. The desktop app allows 50 MB. The list of installed fonts is missing, and network printers cannot be reached.
 
 ## Capabilities
 

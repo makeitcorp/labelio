@@ -2,6 +2,7 @@ name: release
 
 # 설치 파일과 latest.json을 초안 릴리스에 올린다.
 # 초안을 직접 공개해야 앱이 새 버전을 찾는다.
+# 실행: gh workflow run release.yml --ref main -f confirm=RELEASE
 on:
   workflow_dispatch:
     inputs:

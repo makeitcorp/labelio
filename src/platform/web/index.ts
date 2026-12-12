@@ -24,6 +24,9 @@ const downloadLabel = (name: string, text: string) => download(name, [text], "ap
 /** 「저장하지 않고 다시 시작」을 이미 골랐으면 브라우저가 또 묻지 않게 한다 */
 let reloading = false;
 
+/** 표를 읽을 때 메모리가 파일 크기의 열 배 넘게 들어, 태블릿과 휴대폰에서는 더 작게 받는다 */
+const tableLimitMb = () => (window.matchMedia("(pointer: coarse)").matches ? 5 : 10);
+
 /** 고른 표 파일. 설정을 바꿔 다시 읽을 수 있게 들고 있는다. 이름이 같은 파일이 있어 번호를 붙인다 */
 const tables = new Map<string, File>();
 
@@ -84,6 +87,12 @@ export const webPlatform: Platform = {
     // 파일 창은 누른 직후에만 열리므로 wasm을 기다리지 않고 확장자를 적어 둔다
     const file = await pickFile(".csv,.tsv,.txt,.xlsx,.xlsm,.xlsb,.xls,.ods");
     if (!file) return null;
+    const limit = tableLimitMb();
+    if (file.size > limit * 1024 * 1024) {
+      throw new Error(
+        `파일이 너무 큽니다. 이 브라우저에서는 ${limit}MB까지 열 수 있습니다. 데스크톱 앱에서는 50MB까지 됩니다.`,
+      );
+    }
     const path = `${tables.size + 1}/${file.name}`;
     tables.set(path, file);
     return path;

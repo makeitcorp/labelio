@@ -56,21 +56,42 @@ describe("web", () => {
     expect(await webPlatform.appVersion()).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
-  it("양식을 골라 읽고, 취소하면 null", async () => {
-    let choose = (_: Record<string, unknown>) => {};
+  /** 파일 창에서 이 파일을 고른 것처럼 한다. null이면 취소 */
+  const choose = (file: File | null) =>
     vi.stubGlobal("document", {
       createElement: () => {
-        const input = { click: () => choose(input) } as Record<string, unknown>;
+        const input: Record<string, unknown> = {
+          click: () => {
+            if (file) input.files = [file];
+            (input[file ? "onchange" : "oncancel"] as () => void)();
+          },
+        };
         return input;
       },
     });
-    choose = (input) => {
-      input.files = [new File(['{"a":1}'], "a.labelio.json")];
-      (input.onchange as () => void)();
-    };
+
+  it("양식을 골라 읽고, 취소하면 null", async () => {
+    choose(new File(['{"a":1}'], "a.labelio.json"));
     expect(await webPlatform.openLabelFile()).toEqual({ path: "a.labelio.json", text: '{"a":1}' });
-    choose = (input) => (input.oncancel as () => void)();
+    choose(null);
     expect(await webPlatform.openLabelFile()).toBeNull();
+  });
+
+  it.each([
+    ["마우스", false, 10],
+    ["손가락", true, 5],
+  ])("%s 기기에서 표 파일이 한도를 넘으면 읽기 전에 알린다", async (_, coarse, limit) => {
+    vi.stubGlobal("window", { matchMedia: () => ({ matches: coarse }) });
+    const file = new File([], "표.csv");
+    const read = vi.spyOn(file, "arrayBuffer");
+    const size = vi.spyOn(file, "size", "get").mockReturnValue(limit * 1024 * 1024);
+    choose(file);
+    expect(await webPlatform.pickTableFile()).toContain("표.csv");
+    size.mockReturnValue(limit * 1024 * 1024 + 1);
+    await expect(webPlatform.pickTableFile()).rejects.toThrow(
+      `${limit}MB까지 열 수 있습니다. 데스크톱 앱에서는 50MB까지`,
+    );
+    expect(read).not.toHaveBeenCalled();
   });
 });
 
