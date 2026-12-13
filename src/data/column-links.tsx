@@ -14,6 +14,18 @@ import { addColumn, isEditable } from "./table";
 const COPIES = "장수";
 const NONE = "none";
 
+/** 장수 열로 쓸 만한 이름. 앞에 있을수록 먼저 권한다 */
+const COPIES_NAMES = [COPIES, "수량", "매수", "copies", "qty"];
+
+/** 이름으로 보아 장수가 들어 있을 만한 열. 없으면 null */
+export function suggestCopiesColumn(columns: string[]): string | null {
+  for (const name of COPIES_NAMES) {
+    const found = columns.find((c) => c.trim().toLowerCase() === name);
+    if (found !== undefined) return found;
+  }
+  return null;
+}
+
 const TYPE_NAMES: Record<string, string> = { text: "글자", qr: "QR", barcode: "바코드" };
 
 /** 변수가 라벨의 어디에 쓰이는지. 예: "글자, QR" */
@@ -56,6 +68,8 @@ export function ColumnLinks({ table }: { table: DataTable }) {
   const columnOf = merge?.columnOf ?? {};
   const copiesColumn = merge?.copiesColumn;
   const copiesMissing = copiesColumn !== undefined && !columns.includes(copiesColumn);
+
+  const suggested = copiesColumn === undefined ? suggestCopiesColumn(columns) : null;
 
   const addCopiesColumn = () => {
     editTable((t) => addColumn(t, COPIES));
@@ -137,6 +151,17 @@ export function ColumnLinks({ table }: { table: DataTable }) {
             )
           }
         />
+        {suggested !== null && (
+          <Button
+            variant="outline"
+            size="xs"
+            className="max-w-full justify-self-start"
+            title={suggested}
+            onClick={() => setMerge({ columnOf, copiesColumn: suggested })}
+          >
+            <span className="truncate">「{suggested}」 열을 장수로 쓰기</span>
+          </Button>
+        )}
         {copiesMissing ? (
           <p className="text-xs text-destructive">
             저장된 장수 열 「{copiesColumn}」이 이 표에 없습니다.

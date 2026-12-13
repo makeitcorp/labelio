@@ -16,6 +16,8 @@ export interface NiimbotJob {
   device: unknown;
   dpi: number;
   media?: MediaOptions | null;
+  /** 인쇄 폭 방향으로 밀 도트 수. +는 오른쪽 */
+  offsetDots?: number;
   pages: { bits: MonoBits; copies: number }[];
 }
 
@@ -51,6 +53,27 @@ export function trimBits(bits: MonoBits, size: number, sideways: boolean): MonoB
     }
   }
   return { width: size, height: bits.height, data: out };
+}
+
+/**
+ * 인쇄 폭 방향(sideways면 세로)으로 내용을 민다. 크기는 그대로이고 밀려난 곳은 흰색이다.
+ * +는 나온 라벨의 오른쪽. sideways는 encodeBits가 시계 방향으로 돌리므로 그림에서는 위쪽이 오른쪽이 된다
+ */
+export function shiftBits(bits: MonoBits, dots: number, sideways: boolean): MonoBits {
+  if (dots === 0) return bits;
+  const { width, height, data } = bits;
+  const stride = Math.ceil(width / 8);
+  const out = new Uint8Array(stride * height);
+  const [dx, dy] = sideways ? [0, -dots] : [dots, 0];
+  for (let y = Math.max(0, dy); y < Math.min(height, height + dy); y++) {
+    for (let x = Math.max(0, dx); x < Math.min(width, width + dx); x++) {
+      const from = x - dx;
+      if (data[(y - dy) * stride + (from >> 3)] & (0x80 >> (from & 7))) {
+        out[y * stride + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+  }
+  return { width, height, data: out };
 }
 
 /** direction이 left인 기종은 라벨을 시계 방향으로 90도 돌려 넣는다 */
@@ -250,8 +273,10 @@ export async function printNiimbot(job: NiimbotJob, stallMs = STALL_MS): Promise
             `라벨이 ${model}의 인쇄 폭(${printheadWidth}도트)보다 넓습니다(${across}도트). 라벨 크기나 인쇄 방향을 바꿔 주세요.`,
           );
         }
-        bits = trimBits(bits, printheadWidth, sideways);
       }
+      // 먼저 밀고 자른다. 넓은 라벨은 어차피 버릴 가장자리부터 밀려 나간다
+      bits = shiftBits(bits, job.offsetDots ?? 0, sideways);
+      if (printheadWidth && across > printheadWidth) bits = trimBits(bits, printheadWidth, sideways);
       return { image: encodeBits(lib, bits, meta.printDirection), copies };
     });
 

@@ -5,6 +5,7 @@ import { newDoc, newElement } from "@/model/defaults";
 import type { LabelDoc } from "@/model/types";
 import { platform } from "@/platform";
 import { useDataStore } from "@/store/data-store";
+import { suggestCopiesColumn } from "./column-links";
 import { parseIntIn } from "./int";
 import { parsePaste } from "./paste";
 import { previewRowOf, sameRow } from "./preview-row";
@@ -157,6 +158,21 @@ describe("표 고치기", () => {
     expect(hasHandInput(manualTable(["a"], null))).toBe(false);
     expect(hasHandInput(table)).toBe(true);
     expect(hasHandInput({ ...table, path: "/tmp/a.csv" })).toBe(false);
+  });
+});
+
+describe("장수 열 권하기", () => {
+  it("장수를 뜻하는 이름을 대소문자와 앞뒤 빈칸에 상관없이 찾고 원래 이름을 돌려준다", () => {
+    for (const name of ["장수", "수량", "매수", "copies", "Copies", "QTY", " Qty "]) {
+      expect(suggestCopiesColumn(["이름", name])).toBe(name);
+    }
+  });
+  it("여럿이면 열 순서와 상관없이 「장수」를 먼저 권한다", () => {
+    expect(suggestCopiesColumn(["qty", "수량", "장수"])).toBe("장수");
+  });
+  it("이름의 일부만 같거나 없으면 권하지 않는다", () => {
+    expect(suggestCopiesColumn(["이름", "재고 수량", "수량 (2)"])).toBeNull();
+    expect(suggestCopiesColumn([])).toBeNull();
   });
 });
 

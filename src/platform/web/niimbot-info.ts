@@ -11,6 +11,9 @@ export const NIIMBOT_BLUETOOTH = {
   optionalServices: [SERVICE],
 };
 
+/** 좌우 보정으로 밀 수 있는 최대 도트 */
+export const MAX_OFFSET_DOTS = 24;
+
 export const NIIMBOT: LanguageInfo = {
   id: NIIMBOT_ID,
   name: "님봇 (NIIMBOT)",
@@ -26,6 +29,18 @@ export const NIIMBOT: LanguageInfo = {
     exportExtension: null,
     experimental: true,
   },
-  options: [],
+  options: [
+    {
+      key: "offsetDots",
+      label: "좌우 보정 (도트, 8도트 = 1mm, +는 오른쪽)",
+      kind: "number",
+      required: false,
+      default: null,
+      placeholder: "0",
+      min: -MAX_OFFSET_DOTS,
+      max: MAX_OFFSET_DOTS,
+      choices: [],
+    },
+  ],
   transports: ["web-bluetooth", "web-serial"],
 };

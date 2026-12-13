@@ -12,11 +12,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - "Insert variable" works without a table and can create a new variable
 - Niimbot (web): the loaded roll's size and remaining labels are shown, a changed roll is noticed by itself, and the app moves to a new label of that size after asking about unsaved changes. Roll size comes from Niimbot's server by the roll's barcode
 - Niimbot (web): labels slightly wider than the print head (50 mm rolls) are trimmed evenly on both sides
+- Niimbot (web): a per-printer left/right print offset in dots
+- The data window offers to use a column named like "quantity" as the copies column
 
 ### Changed
 
 - Niimbot (web): the Bluetooth connection is kept open while in use and closed after 5 minutes idle
 - The printer status icon turns green when ready, and clicking it opens the device chooser when the device must be picked again
+- Filling a number range into a table with several rows adds blank rows instead of copying the last row
+- Warnings that do not block printing are shown in amber, and a "Connect" button replaces the status icon while the printer is not connected
+- The "roll changed" question closes by itself when a roll matching the current label is loaded again
 - Pasted tables whose header differs from the variable names are still recognised as having a header
 
 ### Fixed

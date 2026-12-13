@@ -110,7 +110,8 @@ export function FieldInput({
           value={value}
           title={isFile ? value : undefined}
           placeholder={field.placeholder ?? undefined}
-          inputMode={field.kind === "number" ? "numeric" : undefined}
+          // 화면 키보드의 숫자판에는 빼기가 없어서 음수를 받는 칸은 글자판으로 연다
+          inputMode={field.kind === "number" && !((field.min ?? 0) < 0) ? "numeric" : undefined}
           readOnly={isFile}
           autoCapitalize="off"
           autoCorrect="off"
