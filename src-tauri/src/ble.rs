@@ -58,7 +58,11 @@ pub fn looks_like_niimbot(name: &str) -> bool {
     let Some((model, serial)) = name.split_once(['-', '_']) else {
         return false;
     };
-    let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    };
     ok(model) && ok(serial) && model.starts_with(|c: char| NAME_LETTERS.contains(c))
 }
 
@@ -93,7 +97,8 @@ impl Ble {
         let peripherals = adapter.peripherals().await;
         let _ = adapter.stop_scan().await;
         let mut found = Vec::new();
-        for peripheral in peripherals.map_err(|e| fail("주변 기기를 읽지 못했습니다", e))? {
+        for peripheral in peripherals.map_err(|e| fail("주변 기기를 읽지 못했습니다", e))?
+        {
             let Ok(Some(props)) = peripheral.properties().await else {
                 continue;
             };
@@ -129,7 +134,9 @@ impl Ble {
             found = adapter.peripherals().await.ok().and_then(known);
         }
         let _ = adapter.stop_scan().await;
-        found.ok_or_else(|| "프린터를 찾지 못했습니다. 켜져 있고 가까이 있는지 확인해 주세요.".into())
+        found.ok_or_else(|| {
+            "프린터를 찾지 못했습니다. 켜져 있고 가까이 있는지 확인해 주세요.".into()
+        })
     }
 
     /// 붙이고 받은 바이트를 send로 넘긴다. 끊기면 Closed를 한 번 보낸다
@@ -253,7 +260,10 @@ mod tests {
         assert!(looks_like_niimbot("B21S-A1B2C3D4E5"));
         assert!(looks_like_niimbot("D110_0123456789"));
         assert!(!looks_like_niimbot("Bose QC45"));
-        assert!(!looks_like_niimbot("MacBook-Pro"), "님봇 이름에는 소문자 섞인 낱말이 없다");
+        assert!(
+            !looks_like_niimbot("MacBook-Pro"),
+            "님봇 이름에는 소문자 섞인 낱말이 없다"
+        );
         assert!(!looks_like_niimbot("X1-AAAA"));
         assert!(!looks_like_niimbot("B21S"));
     }

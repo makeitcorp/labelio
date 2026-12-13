@@ -402,7 +402,11 @@ fn check_niimbot(mut profile: PrinterProfile) -> Result<PrinterProfile, String> 
     if !NIIMBOT_DPI.contains(&profile.dpi) {
         return Err("님봇의 해상도는 203dpi나 300dpi입니다.".into());
     }
-    let device = profile.transport.values.get("device").and_then(|v| v.as_str());
+    let device = profile
+        .transport
+        .values
+        .get("device")
+        .and_then(|v| v.as_str());
     if device.is_none_or(|id| id.trim().is_empty()) {
         return Err("프린터를 「찾기」로 골라 주세요.".into());
     }
