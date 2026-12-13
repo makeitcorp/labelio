@@ -69,6 +69,22 @@ function readRecords(text: string, splitComma: boolean): PasteRecord[] {
 const coversVars = (cells: string[], vars: string[]) =>
   vars.length > 0 && vars.every((v) => cells.some((c) => c.trim() === v));
 
+const isNumberLike = (cell: string) => /^[\d.,\-+\s]+$/.test(cell) && /\d/.test(cell);
+
+/**
+ * 변수 이름과 다른 머리글도 알아본다: 첫 행은 전부 글자인데,
+ * 아래 행은 값이 있는 칸이 전부 숫자인 열이 하나라도 있으면 머리글이다.
+ */
+function looksLikeHeader(records: PasteRecord[]): boolean {
+  if (records.length < 2) return false;
+  const [first, ...body] = records;
+  if (first.cells.some((c) => c.trim() === "" || isNumberLike(c))) return false;
+  return first.cells.some((_, col) => {
+    const cells = body.map((r) => r.cells[col]?.trim() ?? "").filter((c) => c !== "");
+    return cells.length > 0 && cells.every(isNumberLike);
+  });
+}
+
 export interface PasteResult {
   columns: string[];
   rows: string[][];
@@ -80,7 +96,8 @@ export interface PasteResult {
 
 /**
  * 붙여넣은 글을 표로 읽는다.
- * header를 안 주면 첫 행에 변수 이름이 모두 있을 때 머리글로 본다. 양식에 변수가 없으면 머리글로 본다.
+ * header를 안 주면 첫 행에 변수 이름이 모두 있거나, 글자뿐인 첫 행 아래에 숫자 열이 있으면 머리글로 본다.
+ * 양식에 변수가 없으면 머리글로 본다.
  */
 export function parsePaste(input: string, vars: string[], header?: boolean): PasteResult {
   const text = input.replace(/\r\n?/g, "\n");
@@ -90,7 +107,7 @@ export function parsePaste(input: string, vars: string[], header?: boolean): Pas
     records = readRecords(text, false);
   }
   const first = records[0]?.cells ?? [];
-  const hasHeader = records.length > 0 && (header ?? (vars.length === 0 || coversVars(first, vars)));
+  const hasHeader = records.length > 0 && (header ?? (vars.length === 0 || coversVars(first, vars) || looksLikeHeader(records)));
   const body = hasHeader ? records.slice(1) : records;
 
   const expected = hasHeader ? first.length : Math.max(vars.length, first.length);

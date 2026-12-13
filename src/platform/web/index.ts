@@ -78,6 +78,7 @@ export const webPlatform: Platform = {
     apis: browserApis(),
     storage: () => localStorage,
     printNiimbot: async (job) => (await import("./niimbot")).printNiimbot(job),
+    readNiimbotRoll: async (kind, device) => (await import("./niimbot")).readNiimbotRoll(kind, device),
   }),
   pickOutputFile: async () => {
     throw new Error("브라우저에서는 저장할 파일을 미리 정할 수 없습니다.");

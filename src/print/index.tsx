@@ -17,6 +17,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { LabelSize } from "@/model/types";
+import { useDocStore } from "@/store/doc-store";
+import { ROLL_CHANGED, rollFit } from "./checks";
 import { PrintDialog } from "./print-dialog";
 import { PrinterManager } from "./printer-manager";
 import { canAskStatus, fileOutput } from "./profile";
@@ -24,7 +27,7 @@ import { usePrinters, type StatusState } from "./use-printers";
 
 function StatusIcon({ status, error, loading }: StatusState) {
   if (loading) return <Loader2Icon className="animate-spin" />;
-  if (status?.ready) return <CircleCheckIcon />;
+  if (status?.ready) return <CircleCheckIcon className="text-emerald-600 dark:text-emerald-500" />;
   if (status || error) return <TriangleAlertIcon className="text-destructive" />;
   return <CircleHelpIcon />;
 }
@@ -34,6 +37,18 @@ export function PrintControls() {
   const { drivers, printers, selected, select, reload, statusState, refreshStatus } = usePrinters();
   const [managing, setManaging] = React.useState(false);
   const [printing, setPrinting] = React.useState(false);
+
+  // 끼워진 용지가 지금 라벨과 다르면 파일 쪽에 알린다. 저장 여부를 물어야 해서 거기서 처리한다
+  const roll = statusState.status;
+  const rollKey = roll?.labelWidthDots != null ? `${roll.labelWidthDots}x${roll.labelLengthDots}` : null;
+  React.useEffect(() => {
+    if (!rollKey) return;
+    // 맞는 용지로 돌아온 것도 알려야 묻던 것을 거둘 수 있다
+    const fit = rollFit(useDocStore.getState().doc.label, roll);
+    window.dispatchEvent(new CustomEvent<LabelSize | null>(ROLL_CHANGED, { detail: fit }));
+    // 용지가 바뀔 때만 본다. 사용자가 크기를 고칠 때마다 되돌리지 않는다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rollKey]);
 
   const hasStatus = selected !== null && canAskStatus(drivers, selected);
   const toFile = selected && fileOutput(drivers, selected);
@@ -71,7 +86,7 @@ export function PrintControls() {
                 variant="ghost"
                 size="icon-sm"
                 aria-label={`${statusText}. 눌러서 다시 확인`}
-                onClick={() => void refreshStatus(selected.id)}
+                onClick={() => void refreshStatus(selected.id, true)}
               />
             }
           >
@@ -125,7 +140,7 @@ export function PrintControls() {
           hasStatus={hasStatus}
           toFile={toFile}
           statusState={statusState}
-          onRefreshStatus={() => void refreshStatus(selected.id)}
+          onRefreshStatus={() => void refreshStatus(selected.id, true)}
         />
       )}
     </div>

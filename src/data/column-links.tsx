@@ -3,7 +3,9 @@ import { PlusIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { resolveColumns, type DataTable } from "@/model/data";
-import { collectVars } from "@/model/vars";
+import type { LabelDoc } from "@/model/types";
+import { collectVars, elementVars } from "@/model/vars";
+import { checkedIndexes, useDataStore } from "@/store/data-store";
 import { useDocStore } from "@/store/doc-store";
 import { SimpleSelect } from "./simple-select";
 import { editTable } from "./source-store";
@@ -11,6 +13,30 @@ import { addColumn, isEditable } from "./table";
 
 const COPIES = "장수";
 const NONE = "none";
+
+const TYPE_NAMES: Record<string, string> = { text: "글자", qr: "QR", barcode: "바코드" };
+
+/** 변수가 라벨의 어디에 쓰이는지. 예: "글자, QR" */
+export function varUsage(doc: LabelDoc, name: string): string {
+  const kinds: string[] = [];
+  for (const el of doc.elements) {
+    const kind = TYPE_NAMES[el.type];
+    if (kind && elementVars(el).includes(name) && !kinds.includes(kind)) kinds.push(kind);
+  }
+  return kinds.join(", ");
+}
+
+/** 변수 이름표. 캔버스의 이름표와 같은 색을 쓴다 */
+export function VarChip({ name }: { name: string }) {
+  return (
+    <span
+      className="max-w-full truncate rounded bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary"
+      title={name}
+    >
+      {name}
+    </span>
+  );
+}
 
 /** 변수마다 어느 열의 값을 쓸지, 장수를 어느 열에서 읽을지 */
 export function ColumnLinks({ table }: { table: DataTable }) {
@@ -21,6 +47,9 @@ export function ColumnLinks({ table }: { table: DataTable }) {
   const { columns } = table;
   const linked = resolveColumns(vars, columns, merge);
   const editable = isEditable(table);
+  // 지금 값이 어떻게 들어가는지 보여 줄 행. 고른 행이 없으면 첫 행
+  const checked = useDataStore((s) => s.checked);
+  const sample = table.rows[checkedIndexes(checked)[0] ?? 0];
 
   // 열 이름은 무엇이든 될 수 있어 번호로 고른다
   const options = columns.map((name, i) => ({ value: String(i), label: name }));
@@ -35,31 +64,39 @@ export function ColumnLinks({ table }: { table: DataTable }) {
 
   return (
     <section className="flex flex-col gap-2">
-      <h3 className="font-medium">열 연결</h3>
+      <h3 className="font-medium">변수</h3>
+      <p className="text-xs text-muted-foreground">
+        라벨의 변수마다 표의 어느 열 값을 넣을지 정합니다. 이름이 같은 열은 저절로 이어집니다.
+      </p>
       {vars.length === 0 && (
         <p className="text-xs text-muted-foreground">
-          양식에 변수가 없습니다. 글자나 QR 내용에 {"{{열이름}}"}을 넣으면 여기서 연결됩니다.
+          라벨에 변수가 없습니다. 글자, QR, 바코드의 내용 칸에서 「변수 넣기」를 누르면 여기에 나옵니다.
         </p>
       )}
       {vars.map((name, i) => {
         const column = linked[name];
+        const value = column === null ? undefined : sample?.[columns.indexOf(column)];
         return (
-          <div key={name} className="grid gap-1">
-            <Label htmlFor={`link-${i}`} className="min-w-0 text-xs">
-              <span className="truncate" title={name}>
-                {name}
-              </span>
+          <div key={name} className="grid gap-1 rounded-md border border-border p-2">
+            <Label htmlFor={`link-${i}`} className="flex min-w-0 items-center justify-between gap-2 text-xs">
+              <VarChip name={name} />
+              <span className="shrink-0 font-normal text-muted-foreground">{varUsage(doc, name)}</span>
             </Label>
             <SimpleSelect
               id={`link-${i}`}
               value={column === null ? null : String(columns.indexOf(column))}
               options={options}
-              placeholder="연결할 열 고르기"
+              placeholder="값을 가져올 열 고르기"
               invalid={column === null}
               onChange={(v) =>
                 setMerge({ ...merge, columnOf: { ...columnOf, [name]: columns[Number(v)] } })
               }
             />
+            {value !== undefined && (
+              <p className="truncate text-xs text-muted-foreground" title={value}>
+                {value.trim() === "" ? "지금 행의 값이 비어 있습니다" : `지금 들어가는 값: ${value}`}
+              </p>
+            )}
             {column === null && (
               <p className="flex items-center justify-between gap-2 text-xs text-destructive">
                 연결되지 않았습니다

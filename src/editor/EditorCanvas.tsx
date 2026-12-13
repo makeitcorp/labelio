@@ -13,7 +13,8 @@ import { Group, Layer, Rect, Shape, Stage } from "react-konva";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { LabelDoc, LabelElement } from "../model/types";
-import { applyVars } from "../model/vars";
+import { applyVarsForEdit } from "../model/vars";
+import { safeMarginDots } from "./check";
 import { useDocStore } from "../store/doc-store";
 import { ElementNode, PAPER } from "./ElementNode";
 import {
@@ -35,6 +36,7 @@ import {
   ProblemOverlay,
   rotateHandle,
   SelectionOverlay,
+  VariableOverlay,
 } from "./Overlay";
 import { handlePoint, handlesFor, resizeElement, type Handle } from "./resize";
 import { addRotation, rotateElement } from "./rotate";
@@ -115,7 +117,7 @@ type Session =
 
 const fillVars = (doc: LabelDoc) => {
   const { previewVars } = useDocStore.getState();
-  return previewVars ? applyVars(doc, previewVars) : doc;
+  return previewVars ? applyVarsForEdit(doc, previewVars) : doc;
 };
 
 const NO_GUIDES: SnapLines = { x: [], y: [] };
@@ -149,7 +151,7 @@ export function EditorCanvas({ onLongPress }: { onLongPress?: (press: LongPress)
   const mouse = pointerType === "mouse";
 
   const shown = useMemo(
-    () => (previewVars ? applyVars(doc, previewVars) : doc),
+    () => (previewVars ? applyVarsForEdit(doc, previewVars) : doc),
     [doc, previewVars],
   );
   const visible = shown.elements.filter((el) => !el.hidden && el.id !== editingId);
@@ -157,6 +159,7 @@ export function EditorCanvas({ onLongPress }: { onLongPress?: (press: LongPress)
   const editing = doc.elements.find((el) => el.id === editingId);
 
   const { widthDots, heightDots, printRotation = 0 } = doc.label;
+  const safeMargin = safeMarginDots(doc.label);
   const ready = area.width > 0 && area.height > 0;
 
   useLayoutEffect(() => {
@@ -770,6 +773,26 @@ export function EditorCanvas({ onLongPress }: { onLongPress?: (press: LongPress)
                 stroke={colors.muted}
                 strokeWidth={1}
                 opacity={0.4}
+              />
+              {/* 안전 여백 안내선. 화면에만 보이고 인쇄되지 않는다 */}
+              {widthDots > safeMargin * 2 && heightDots > safeMargin * 2 && (
+                <Rect
+                  x={view.x + safeMargin * view.scale}
+                  y={view.y + safeMargin * view.scale}
+                  width={(widthDots - safeMargin * 2) * view.scale}
+                  height={(heightDots - safeMargin * 2) * view.scale}
+                  stroke={colors.selection}
+                  strokeWidth={1}
+                  dash={[4, 4]}
+                  opacity={0.5}
+                />
+              )}
+              <VariableOverlay
+                elements={visible}
+                source={doc.elements}
+                values={previewVars}
+                view={view}
+                colors={colors}
               />
               <ProblemOverlay elements={visible} view={view} colors={colors} />
               <IssueOverlay doc={shown} editingId={editingId} view={view} colors={colors} />

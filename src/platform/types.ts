@@ -111,7 +111,8 @@ export interface Platform {
   savePrinter(profile: PrinterProfile): Promise<PrinterProfile>;
   deletePrinter(id: string): Promise<void>;
   /** 상태를 물을 수 없는 조합이면 오류를 던진다 */
-  printerStatus(id: string): Promise<PrinterStatus>;
+  /** ask는 사용자가 눌렀을 때만 켠다. 브라우저가 기기 선택 창을 띄울 수 있다 */
+  printerStatus(id: string, ask?: boolean): Promise<PrinterStatus>;
   /** pages 순서대로 인쇄한다. 장마다 copies번씩 */
   printLabels(printerId: string, pages: PrintPage[], options: MonoOptions): Promise<PrintResult>;
   /** 프린터 칸 종류가 "file"일 때의 「찾아보기」. 취소하면 null */

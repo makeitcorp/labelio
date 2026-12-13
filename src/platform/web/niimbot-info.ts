@@ -16,8 +16,8 @@ export const NIIMBOT: LanguageInfo = {
   name: "님봇 (NIIMBOT)",
   capabilities: {
     dpi: [203, 300],
-    // 물을 때마다 블루투스로 새로 붙어야 해서 묻지 않는다. 뚜껑·용지 문제는 인쇄할 때 알려 준다
-    status: false,
+    // 끼워진 롤의 크기와 남은 장수를 알려 준다. 뚜껑·용지 걸림은 인쇄할 때 알려 준다
+    status: true,
     copies: true,
     mediaKinds: ["gap", "mark", "continuous"],
     gapLength: false,

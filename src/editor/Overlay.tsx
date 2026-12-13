@@ -1,7 +1,8 @@
 // 편집 화면에만 보이는 것들: 선택 상자, 손잡이, 안내선, 범위 선택. 화면 px로 그린다.
 import { Fragment } from "react";
-import { Circle, Line, Rect, Text } from "react-konva";
+import { Circle, Label, Line, Rect, Tag, Text } from "react-konva";
 import type { LabelDoc, LabelElement } from "../model/types";
+import { elementVars } from "../model/vars";
 import { imageStatus, useAssetsVersion } from "./assets";
 import { barcodeProblem } from "./barcode";
 import { checkDoc } from "./check";
@@ -251,6 +252,62 @@ export function ProblemOverlay({ elements, view, colors }: OverlayProps & { elem
               align="center"
               verticalAlign="middle"
             />
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+const BADGE_HEIGHT = 18;
+
+/**
+ * 변수가 들어가는 자리를 옅게 칠하고 변수 이름표를 붙인다. 인쇄되지 않는다.
+ * elements는 값을 채워 화면에 보이는 것, source는 `{{이름}}`이 남아 있는 원본이다.
+ */
+export function VariableOverlay({
+  elements,
+  source,
+  view,
+  colors,
+  values,
+}: OverlayProps & {
+  elements: LabelElement[];
+  source: LabelElement[];
+  /** 지금 보고 있는 행의 값. 표가 없으면 null */
+  values: Record<string, string> | null;
+}) {
+  useAssetsVersion();
+  // 편집 화면은 빈 값 자리에 {{이름}}을 남기지만 인쇄에는 아무것도 안 찍힌다. 이름표로 알린다
+  const tag = (name: string) =>
+    values && Object.prototype.hasOwnProperty.call(values, name) && values[name].trim() === ""
+      ? `${name} (빈 값)`
+      : name;
+  return (
+    <>
+      {elements.map((el) => {
+        const original = source.find((s) => s.id === el.id);
+        const names = original ? elementVars(original) : [];
+        if (names.length === 0) return null;
+        const b = boxToScreen(view, elementBounds(el));
+        // 위에 자리가 없으면 상자 안쪽 위에 붙인다
+        const y = b.y - BADGE_HEIGHT - 2 >= 0 ? b.y - BADGE_HEIGHT - 2 : b.y + 2;
+        return (
+          <Fragment key={el.id}>
+            {/* QR과 바코드는 흰 칸이 물들면 모양을 읽기 어려워 테두리만 둔다 */}
+            {el.type === "text" && <Rect {...b} fill={colors.selection} opacity={0.1} />}
+            <Rect {...b} stroke={colors.selection} strokeWidth={1} dash={[3, 3]} opacity={0.6} />
+            <Label x={b.x} y={y} opacity={0.9}>
+              <Tag fill={colors.selection} cornerRadius={4} />
+              <Text
+                text={names.map(tag).join(" · ")}
+                fontSize={11}
+                height={BADGE_HEIGHT}
+                verticalAlign="middle"
+                padding={5}
+                fill={colors.handle}
+              />
+            </Label>
           </Fragment>
         );
       })}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PrinterProfile, PrinterStatus } from "@/ipc/commands";
-import { printWarnings } from "./checks";
+import { printWarnings, rollFit } from "./checks";
 
 const printer: PrinterProfile = {
   id: "p",
@@ -39,5 +39,20 @@ describe("printWarnings", () => {
     expect(w).toHaveLength(3);
     expect(w[0]).toBe("용지 없음");
     expect(w[1]).toContain("104mm");
+  });
+
+  it("님봇은 끼워진 용지와 길이가 다르면 알린다", () => {
+    const niimbot = { ...printer, language: "niimbot" };
+    const roll = { ...ready, labelWidthDots: label.widthDots, labelLengthDots: label.heightDots + 80 };
+    expect(printWarnings(label, niimbot, roll)).toEqual([expect.stringContaining("라벨 길이가")]);
+    expect(printWarnings(label, printer, roll)).toEqual([]);
+  });
+
+  it("끼워진 용지와 다르면 맞춘 크기를 내놓고, 돌려서 맞으면 그대로 둔다", () => {
+    const roll = { ...ready, labelWidthDots: 360, labelLengthDots: 640 };
+    expect(rollFit(label, roll)).toEqual({ widthDots: 360, heightDots: 640, dpi: label.dpi });
+    expect(rollFit({ ...label, widthDots: 640, heightDots: 360, printRotation: 90 }, roll)).toBeNull();
+    expect(rollFit(label, ready)).toBeNull();
+    expect(rollFit(label, null)).toBeNull();
   });
 });

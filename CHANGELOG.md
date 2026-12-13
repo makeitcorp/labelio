@@ -5,6 +5,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- A dashed guide on the canvas marks the 1 mm margin that can be cut off depending on the roll. Elements inside it get a warning that does not block printing
+- Variables are shown on the canvas with a name tag, and the data window lists each variable with the column it reads from and the value going in now
+- "Insert variable" works without a table and can create a new variable
+- Niimbot (web): the loaded roll's size and remaining labels are shown, a changed roll is noticed by itself, and the app moves to a new label of that size after asking about unsaved changes. Roll size comes from Niimbot's server by the roll's barcode
+- Niimbot (web): labels slightly wider than the print head (50 mm rolls) are trimmed evenly on both sides
+
+### Changed
+
+- Niimbot (web): the Bluetooth connection is kept open while in use and closed after 5 minutes idle
+- The printer status icon turns green when ready, and clicking it opens the device chooser when the device must be picked again
+- Pasted tables whose header differs from the variable names are still recognised as having a header
+
+### Fixed
+
+- Niimbot B21S (C2B) printing stalled with the print method the library picks. Tested on a real B21S
+
 ## [0.1.0] - 2026-12-12
 
 First release. Not tested on a real printer yet.

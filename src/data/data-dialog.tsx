@@ -23,7 +23,7 @@ import { collectVars } from "@/model/vars";
 import { platform } from "@/platform";
 import { checkedIndexes, useDataStore } from "@/store/data-store";
 import { useDocStore } from "@/store/doc-store";
-import { ColumnLinks } from "./column-links";
+import { ColumnLinks, VarChip, varUsage } from "./column-links";
 import { DataTableView } from "./data-table-view";
 import { FileSettings } from "./file-settings";
 import { PastePanel, RangePanel } from "./input-panels";
@@ -46,7 +46,7 @@ export function DataDialog({ open, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>데이터</DialogTitle>
           <DialogDescription>
-            한 행이 라벨 한 장입니다. 표 내용은 양식 파일에 저장되지 않습니다.
+            라벨의 변수에 넣을 값입니다. 한 행이 라벨 한 장이고, 표 내용은 양식 파일에 저장되지 않습니다.
           </DialogDescription>
         </DialogHeader>
         <DataBody locked={locked} onClose={() => onOpenChange(false)} />
@@ -195,11 +195,43 @@ function DataBody({
             <DataTableView key={version} table={table} />
           </>
         ) : (
-          <p className="m-auto text-center text-muted-foreground">
-            {tableFiles
-              ? "CSV나 엑셀 파일을 열거나, 표를 붙여넣거나, 직접 입력하세요."
-              : "엑셀이나 다른 곳에서 복사한 표를 붙여넣거나, 직접 입력하세요."}
-          </p>
+          <div className="m-auto flex max-w-md flex-col items-center gap-3 text-center">
+            {vars.length === 0 ? (
+              <>
+                <p className="font-medium">라벨에 변수가 아직 없습니다</p>
+                <p className="text-sm text-muted-foreground">
+                  장마다 바뀌는 자리를 변수로 만들어 두면, 여기서 그 값을 표로 넣습니다. 글자, QR,
+                  바코드를 고르고 내용 칸의 「변수 넣기」를 누르세요.
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="font-medium">이 라벨의 변수</p>
+                <ul className="flex w-full flex-col gap-1">
+                  {vars.map((name) => (
+                    <li
+                      key={name}
+                      className="flex items-center justify-between gap-2 rounded-md border border-border px-2 py-1.5"
+                    >
+                      <VarChip name={name} />
+                      <span className="text-xs text-muted-foreground">{varUsage(doc, name)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="text-sm text-muted-foreground">
+                  변수마다 열이 하나씩 있는 표를 만들어 값을 넣습니다. 한 행이 라벨 한 장입니다.
+                </p>
+                <Button disabled={opening} onClick={() => void startManual()}>
+                  <Table2Icon />값 입력하기
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  {tableFiles
+                    ? "이미 표가 있으면 위에서 파일을 열거나 붙여넣으세요. 이름이 같은 열은 저절로 이어집니다."
+                    : "이미 표가 있으면 위에서 붙여넣으세요. 이름이 같은 열은 저절로 이어집니다."}
+                </p>
+              </>
+            )}
+          </div>
         )}
       </div>
 

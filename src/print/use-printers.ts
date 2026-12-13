@@ -11,6 +11,7 @@ export interface StatusState {
   loading: boolean;
 }
 
+const WATCH_MS = 4000;
 const IDLE: StatusState = { status: null, error: null, loading: false };
 
 /** 프린터 목록·선택·상태. 상태는 프린터를 고를 때와 refreshStatus를 부를 때만 묻는다 */
@@ -25,17 +26,18 @@ export function usePrinters() {
     void loadDrivers();
   }, [reload, loadDrivers]);
 
-  const refreshStatus = React.useCallback(async (id: string | null) => {
+  const refreshStatus = React.useCallback(async (id: string | null, ask = false, quiet = false) => {
     // 프린터를 바꾼 뒤에 온 이전 프린터의 응답은 버린다
     const mine = ++generation.current;
     if (!id) {
       setStatusState(IDLE);
       return;
     }
-    setStatusState({ status: null, error: null, loading: true });
+    // 저절로 다시 물을 때는 보이던 값을 그대로 둔다
+    if (!quiet) setStatusState({ status: null, error: null, loading: true });
     let next: StatusState;
     try {
-      next = { status: await platform.printerStatus(id), error: null, loading: false };
+      next = { status: await platform.printerStatus(id, ask), error: null, loading: false };
     } catch (e) {
       next = {
         status: null,
@@ -52,6 +54,16 @@ export function usePrinters() {
   React.useEffect(() => {
     void refreshStatus(askId);
   }, [askId, route, refreshStatus]);
+
+  // 붙어 있는 님봇은 용지를 바꿔 끼우면 저절로 알아본다. 붙어 있는 동안에는 묻는 데 소리도 시간도 들지 않는다
+  const watching = askId !== null && selected?.language === "niimbot" && statusState.status?.online === true;
+  React.useEffect(() => {
+    if (!watching) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") void refreshStatus(askId, false, true);
+    }, WATCH_MS);
+    return () => clearInterval(timer);
+  }, [watching, askId, refreshStatus]);
 
   return { drivers, printers, selected, select, reload, statusState, refreshStatus };
 }

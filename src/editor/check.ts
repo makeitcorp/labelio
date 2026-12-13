@@ -9,6 +9,7 @@ export interface DocIssue {
   kind:
     | "text-overflow"
     | "outside-label"
+    | "near-edge"
     | "qr-too-long"
     | "barcode-invalid"
     | "barcode-thin"
@@ -30,6 +31,19 @@ function isOutside(el: LabelElement, label: LabelSize): boolean {
   const b = elementBounds(el);
   return (
     b.x < 0 || b.y < 0 || b.x + b.width > label.widthDots || b.y + b.height > label.heightDots
+  );
+}
+
+/** 가장자리는 롤마다 조금씩 밀려 잘린다. 이 안쪽에 두면 안전하다 (B21S 실측 1mm 이하) */
+export const SAFE_MARGIN_MM = 1;
+
+export const safeMarginDots = (label: LabelSize) => Math.round((SAFE_MARGIN_MM * label.dpi) / 25.4);
+
+function isNearEdge(el: LabelElement, label: LabelSize): boolean {
+  const m = safeMarginDots(label);
+  const b = elementBounds(el);
+  return (
+    b.x < m || b.y < m || b.x + b.width > label.widthDots - m || b.y + b.height > label.heightDots - m
   );
 }
 
@@ -66,6 +80,9 @@ export function checkDoc(doc: LabelDoc): DocIssue[] {
     }
     if (!isBlank(el) && isOutside(el, doc.label)) {
       add("outside-label", false, "라벨 밖으로 나간 부분은 인쇄되지 않습니다");
+    } else if (!isBlank(el) && isNearEdge(el, doc.label)) {
+      // 알리기만 한다. 테두리처럼 일부러 끝까지 그리는 경우가 있어 인쇄는 막지 않는다
+      add("near-edge", false, `가장자리 ${SAFE_MARGIN_MM}mm 안은 롤에 따라 잘릴 수 있습니다`);
     }
   }
   return issues;

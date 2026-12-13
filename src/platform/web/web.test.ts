@@ -12,7 +12,7 @@ import type {
   SerialPortLike,
   UsbDevice,
 } from "./device-types";
-import { encodeBits, printNiimbot } from "./niimbot";
+import { disconnectNiimbot, encodeBits, printNiimbot, readNiimbotRoll, trimBits } from "./niimbot";
 import { webPrinters } from "./printers";
 import { serialTransport } from "./serial";
 import { usbTransport } from "./usb";
@@ -262,12 +262,26 @@ describe("님봇", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("두 장을 장수만큼 보내고 마무리한 뒤 끊는다", async () => {
+  it("인쇄 폭을 넘는 라벨은 가운데만 남긴다", () => {
+    // 12도트 폭 두 줄: 첫 줄은 왼쪽 끝과 오른쪽 끝, 둘째 줄은 5번째 점
+    const wide = { width: 12, height: 2, data: bytes(0b10000000, 0b00010000, 0b00001000, 0) };
+    expect(trimBits(wide, 8, false)).toEqual({ width: 8, height: 2, data: bytes(0, 0b00100000) });
+    const tall = { width: 8, height: 4, data: bytes(1, 2, 3, 4) };
+    expect(trimBits(tall, 2, true)).toEqual({ width: 8, height: 2, data: bytes(2, 3) });
+  });
+
+  it("두 장을 장수만큼 보내고 마무리한 뒤 붙여 둔다", async () => {
     const { device, gatt, commands } = fakeB1();
     await printNiimbot(job(device));
     expect(commands.filter((c) => c === 0x03)).toHaveLength(2);
     expect(commands.filter((c) => c === 0xe3)).toHaveLength(2);
     expect(commands[commands.length - 1]).toBe(0xf3);
+    // 붙였다 끊기를 되풀이하지 않는다. 같은 연결로 롤도 읽는다
+    expect(gatt.connected).toBe(true);
+    const connects = commands.filter((c) => c === 0xc1).length;
+    await readNiimbotRoll("web-bluetooth", device);
+    expect(commands.filter((c) => c === 0xc1)).toHaveLength(connects);
+    await disconnectNiimbot();
     expect(gatt.connected).toBe(false);
   }, 15_000);
 
@@ -337,6 +351,7 @@ describe("프린터 등록과 인쇄", () => {
       apis,
       storage: () => ({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) }),
       printNiimbot,
+      readNiimbotRoll: async () => null,
     });
     return { printers, store, session, printNiimbot };
   }

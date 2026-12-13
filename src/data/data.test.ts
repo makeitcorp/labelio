@@ -261,3 +261,17 @@ describe("표 바꾸기", () => {
     expect(useDataStore.getState()).toMatchObject({ checked: [false, true], currentRow: 1 });
   });
 });
+
+describe("붙여넣기 머리글 알아보기", () => {
+  it("변수 이름과 다른 머리글도 아래에 숫자 열이 있으면 머리글로 본다", () => {
+    const r = parsePaste("성명\t사번\t수량\n김, 철수\t00123\t2\n이영희\t00456\t", ["이름", "번호"]);
+    expect(r.hasHeader).toBe(true);
+    expect(r.columns).toEqual(["성명", "사번", "수량"]);
+    expect(r.rows[0]).toEqual(["김, 철수", "00123", "2"]);
+  });
+
+  it("첫 행에 숫자가 있거나 숫자 열이 없으면 값으로 둔다", () => {
+    expect(parsePaste("김철수\t001\n이영희\t002", ["이름", "번호"]).hasHeader).toBe(false);
+    expect(parsePaste("사과\t빨강\n배\t노랑", ["이름", "색"]).hasHeader).toBe(false);
+  });
+});

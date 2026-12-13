@@ -8,6 +8,11 @@ function printWidthDots(label: LabelSize): number {
   return turned ? label.heightDots : label.widthDots;
 }
 
+function printLengthDots(label: LabelSize): number {
+  const turned = label.printRotation === 90 || label.printRotation === 270;
+  return turned ? label.widthDots : label.heightDots;
+}
+
 /** 인쇄 전에 알려 줄 문제. 막지는 않는다 */
 export function printWarnings(
   label: LabelSize,
@@ -25,6 +30,17 @@ export function printWarnings(
       `라벨 폭이 프린터 설정과 다릅니다: ${label.printRotation ? `${label.printRotation}° 돌린 양식` : "양식"} ${mm(width)}(${width}도트), 프린터 ${mm(status.labelWidthDots)}(${status.labelWidthDots}도트)`,
     );
   }
+  const length = printLengthDots(label);
+  // 길이는 롤을 읽어 알려 주는 프린터만 본다. 다른 언어의 값은 명령이 덮어쓰는 설정값이다
+  if (
+    printer.language === "niimbot" &&
+    status?.labelWidthDots === width &&
+    status.labelLengthDots != null &&
+    status.labelLengthDots !== length
+  ) {
+    const mm = (dots: number) => `${dotsToMm(dots, label.dpi)}mm`;
+    warnings.push(`라벨 길이가 끼워진 용지와 다릅니다: 양식 ${mm(length)}, 용지 ${mm(status.labelLengthDots)}`);
+  }
   // 200과 203은 같은 밀도로 다루므로 값이 아니라 도트 수로 비교한다
   if (mmToDots(100, label.dpi) !== mmToDots(100, printer.dpi)) {
     warnings.push(
@@ -33,3 +49,15 @@ export function printWarnings(
   }
   return warnings;
 }
+
+/** 끼워진 용지에 맞춘 라벨 크기. 용지를 모르거나 이미 맞으면 null */
+export function rollFit(label: LabelSize, status: PrinterStatus | null): LabelSize | null {
+  const width = status?.labelWidthDots;
+  const length = status?.labelLengthDots;
+  if (width == null || length == null) return null;
+  if (printWidthDots(label) === width && printLengthDots(label) === length) return null;
+  return { widthDots: width, heightDots: length, dpi: label.dpi };
+}
+
+/** 끼워진 용지가 지금 라벨과 다를 때 window에 알리는 이벤트. detail은 맞춘 LabelSize, 지금 라벨과 맞으면 null */
+export const ROLL_CHANGED = "labelio:roll-changed";
