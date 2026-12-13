@@ -134,11 +134,15 @@ describe("표 고치기", () => {
     expect(addColumn(table, "이름")).toBe(table);
     expect(table.rows).toHaveLength(2);
   });
-  it("번호를 채우며 다른 열은 이어 쓴다", () => {
+  it("번호를 채울 때 한 행뿐이면 이어 쓰고, 여러 행이면 빈 행으로 늘린다", () => {
     expect(fillColumn(table, "번호", ["A", "B", "C"]).rows).toEqual([
       ["A", "Kim"],
       ["B", "이"],
-      ["C", "이"],
+      ["C", ""],
+    ]);
+    expect(fillColumn({ ...table, rows: [["1", "Kim"]] }, "번호", ["A", "B"]).rows).toEqual([
+      ["A", "Kim"],
+      ["B", "Kim"],
     ]);
     expect(fillColumn({ ...table, rows: [] }, "번호", ["A"]).rows).toEqual([["A", ""]]);
   });

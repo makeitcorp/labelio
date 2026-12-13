@@ -61,7 +61,9 @@ export const addColumn = (table: DataTable, name: string): DataTable =>
 /** 값들을 한 열에 채워 그 수만큼의 행으로 만든다. 행이 모자라면 마지막 행의 다른 값을 이어 쓴다 */
 export function fillColumn(table: DataTable, column: string, values: string[]): DataTable {
   const col = table.columns.indexOf(column);
-  const last = table.rows[table.rows.length - 1] ?? table.columns.map(() => "");
+  // 한 행뿐이면 그 내용에 번호만 바꿔 늘린다. 여러 행이면 남의 행을 베끼지 않고 빈 행으로 늘린다
+  const blank = table.columns.map(() => "");
+  const last = table.rows.length === 1 ? table.rows[0] : blank;
   return {
     ...table,
     rows: values.map((value, i) =>

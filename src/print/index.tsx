@@ -1,5 +1,6 @@
 import * as React from "react";
 import {
+  BluetoothOffIcon,
   CircleCheckIcon,
   CircleHelpIcon,
   FileOutputIcon,
@@ -78,7 +79,19 @@ export function PrintControls() {
         </Select>
       )}
 
-      {selected && hasStatus && (
+      {selected && hasStatus && statusState.status?.online === false && (
+        <Button
+          variant="outline"
+          size="sm"
+          title={statusText}
+          onClick={() => void refreshStatus(selected.id, true)}
+        >
+          <BluetoothOffIcon />
+          연결
+        </Button>
+      )}
+
+      {selected && hasStatus && statusState.status?.online !== false && (
         <Tooltip>
           <TooltipTrigger
             render={

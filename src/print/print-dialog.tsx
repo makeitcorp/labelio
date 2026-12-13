@@ -53,6 +53,9 @@ interface Props {
   onRefreshStatus: () => void;
 }
 
+/** 막지 않는 경고의 글자색. 막는 문제(빨강)와 구분한다 */
+const WARNING_TEXT = "text-amber-700 dark:text-amber-400";
+
 export function PrintDialog({ open, onOpenChange, ...props }: Props) {
   // 확인창을 누르거나 보내는 중일 때 바깥 클릭·Esc로 닫히지 않게 한다
   const locked = React.useRef(false);
@@ -306,7 +309,9 @@ function PrintBody({
                   ? `${check.done} / ${rows.length} 확인하는 중`
                   : check.findings.length === 0
                     ? "문제 없음"
-                    : `문제 ${check.findings.length}가지`}
+                    : check.findings.some((f) => f.blocking)
+                      ? `인쇄할 수 없는 문제 ${check.findings.filter((f) => f.blocking).length}가지`
+                      : "막는 문제 없음"}
             </span>
             <Button
               variant="ghost"
@@ -321,11 +326,16 @@ function PrintBody({
         )}
 
         {messages.length > 0 && (
-          <ul className="flex flex-col gap-1 rounded-md bg-destructive/10 p-2 text-xs text-destructive">
+          <ul
+            className={cn(
+              "flex flex-col gap-1 rounded-md p-2 text-xs",
+              blockingCount > 0 ? "bg-destructive/10" : "bg-amber-500/10",
+            )}
+          >
             {messages.map((m) => (
               <li
                 key={m.message}
-                className={cn("flex gap-1.5", m.blocking && "font-medium")}
+                className={cn("flex gap-1.5", m.blocking ? "font-medium text-destructive" : WARNING_TEXT)}
               >
                 {m.blocking ? (
                   <CircleXIcon className="mt-0.5 size-3.5 shrink-0" />
@@ -354,7 +364,12 @@ function PrintBody({
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border pt-4">
         {/* 목록이 스크롤 아래에 가려져 있어도 누르기 전에 알 수 있게 한다 */}
         {messages.length > 0 && (
-          <span className="mr-auto flex items-center gap-1 text-xs text-destructive">
+          <span
+            className={cn(
+              "mr-auto flex items-center gap-1 text-xs",
+              blockingCount > 0 ? "text-destructive" : WARNING_TEXT,
+            )}
+          >
             <TriangleAlertIcon className="size-3.5" />
             {[
               blockingCount > 0 && `막힌 문제 ${blockingCount}건`,
