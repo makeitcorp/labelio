@@ -12,7 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - "Insert variable" works without a table and can create a new variable
 - Niimbot (web): the loaded roll's size and remaining labels are shown, a changed roll is noticed by itself, and the app moves to a new label of that size after asking about unsaved changes. Roll size comes from Niimbot's server by the roll's barcode
 - Niimbot (web): labels slightly wider than the print head (50 mm rolls) are trimmed evenly on both sides
-- Niimbot (web): a per-printer left/right print offset in dots
+- Niimbot in the desktop app over Bluetooth: find the printer once, and it reconnects by itself afterwards. Roll size, remaining labels and printing work as in the web version. Checked on macOS with a B21S (printing from the desktop app is not checked yet)
+- Niimbot: a per-printer left/right print offset in dots
 - The data window offers to use a column named like "quantity" as the copies column
 
 ### Changed

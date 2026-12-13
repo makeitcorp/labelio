@@ -6,8 +6,14 @@ import { tauriPlatform as p } from "./tauri";
 
 const invoke = vi.fn<(command: string, args: unknown, options?: unknown) => Promise<unknown>>();
 
+/** 값이 있어야 하는 명령의 빈 대답 */
+const EMPTY: Record<string, unknown> = {
+  list_printers: [],
+  list_drivers: { languages: [], transports: [] },
+};
+
 beforeEach(() => {
-  invoke.mockReset().mockResolvedValue(null);
+  invoke.mockReset().mockImplementation(async (command) => EMPTY[command] ?? null);
   vi.stubGlobal("window", {
     __TAURI_INTERNALS__: { invoke, metadata: { currentWindow: { label: "main" } } },
   });
@@ -40,9 +46,42 @@ it.each<[string, unknown, () => Promise<unknown>]>([
   ["list_fonts", {}, () => p.listFonts()],
 ])("%s", async (command, args, call) => {
   await call();
-  expect(invoke).toHaveBeenCalledTimes(1);
-  expect(invoke.mock.calls[0].slice(0, 2)).toEqual([command, args]);
+  // 님봇인지 보려고 프린터 목록을 먼저 읽는 명령이 있다
+  const calls = invoke.mock.calls.filter(([c]) => c === command || c !== "list_printers");
+  expect(calls).toHaveLength(1);
+  expect(calls[0].slice(0, 2)).toEqual([command, args]);
   expect(commandsRs).toContain(`::${command}`);
+});
+
+it("님봇은 블루투스로만 고를 수 있고 다른 언어에는 블루투스가 안 보인다", async () => {
+  invoke.mockResolvedValue({
+    languages: [{ id: "zpl", name: "ZPL" }],
+    transports: [{ id: "tcp" }, { id: "file" }],
+  });
+  const { languages, transports } = await p.listDrivers();
+  expect(transports.map((t) => t.id)).toEqual(["tcp", "file", "ble"]);
+  expect(languages.map((l) => [l.id, l.transports])).toEqual([
+    ["zpl", ["tcp", "file"]],
+    ["niimbot", ["ble"]],
+  ]);
+  expect(transports[2].fields.map((f) => f.kind)).toEqual(["device"]);
+});
+
+it("님봇 프린터는 Rust의 프린터 길을 타지 않는다", async () => {
+  const niimbot = { ...printer, language: "niimbot", transport: { kind: "ble", device: "example-id" } };
+  invoke.mockImplementation(async (c) => (c === "list_printers" ? [niimbot] : null));
+  await p.savePrinter(niimbot);
+  expect(invoke.mock.lastCall?.slice(0, 2)).toEqual(["save_niimbot_printer", { profile: niimbot }]);
+  await expect(p.exportCommands({ printerId: "p" }, [], mono)).rejects.toThrow("파일로 저장할 수 없습니다");
+  await expect(p.exportCommands({ language: "niimbot", dpi: 203 }, [], mono)).rejects.toThrow();
+  await expect(p.printLabels("p", [], mono)).rejects.toThrow("인쇄할 라벨이 없습니다");
+  const used = invoke.mock.calls.map(([c]) => c);
+  expect(used).not.toContain("save_printer");
+  expect(used).not.toContain("export_commands");
+  expect(used).not.toContain("print_labels");
+  for (const command of ["save_niimbot_printer", "mono_bits", "ble_scan", "ble_connect", "ble_write", "ble_disconnect"]) {
+    expect(commandsRs).toContain(`::${command}`);
+  }
 });
 
 it("저장 창에서 취소하면 그리지도 쓰지도 않는다", async () => {

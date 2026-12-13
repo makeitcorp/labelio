@@ -1,6 +1,6 @@
 import * as React from "react";
 import {
-  BluetoothOffIcon,
+  UnplugIcon,
   CircleCheckIcon,
   CircleHelpIcon,
   FileOutputIcon,
@@ -86,7 +86,7 @@ export function PrintControls() {
           title={statusText}
           onClick={() => void refreshStatus(selected.id, true)}
         >
-          <BluetoothOffIcon />
+          <UnplugIcon />
           연결
         </Button>
       )}

@@ -15,7 +15,8 @@ export interface FieldDef {
   /** 프로필의 transport나 options 안에서 쓰는 키 */
   key: string;
   label: string;
-  kind: "text" | "number" | "select" | "file";
+  /** device는 주변에서 찾아 고르는 블루투스 기기 (값은 기기 id) */
+  kind: "text" | "number" | "select" | "file" | "device";
   required: boolean;
   default: string | number | null;
   placeholder: string | null;

@@ -62,7 +62,8 @@ A printer works when the app supports both its **language** and its **connection
 | TSPL (TSC and compatible) | Not tested on a real printer | Available | Planned |
 | EPL | Planned | Planned | Planned |
 | ESC/POS labels | Planned | Planned | Planned |
-| Niimbot, Brother, DYMO | Planned | Planned | Planned |
+| Niimbot | Not available | Not available | Bluetooth LE, tested on a B21S only |
+| Brother, DYMO | Planned | Planned | Planned |
 
 "Planned" means there is no code for it yet. The default network port is 9100. The app can also read the printer's status over the network, which has not been tested on a real printer either.
 
@@ -125,7 +126,7 @@ The contents of your data table are **not** saved in the label file. Only the li
 - Check the app on Windows and Linux
 - Signing and notarization for macOS
 - More connections: Bluetooth LE and USB
-- More languages: EPL, ESC/POS labels, Niimbot, Brother and DYMO
+- More languages: EPL, ESC/POS labels, Brother and DYMO
 
 ## Contributing
 

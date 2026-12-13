@@ -52,7 +52,10 @@ export function fileOutput(drivers: DriverList | null, p: PrinterProfile): "path
 export function describeProfile(drivers: DriverList | null, p: PrinterProfile): string {
   const language = findLanguage(drivers, p.language);
   const transport = findTransport(drivers, p.transport.kind);
-  const values = transport?.fields.map((f) => p.transport[f.key]).filter((v) => v != null && v !== "");
+  const values = transport?.fields
+    // 기기 id는 사람이 읽을 값이 아니다
+    .filter((f) => f.kind !== "device")
+    .map((f) => p.transport[f.key]).filter((v) => v != null && v !== "");
   return [
     language ? languageLabel(language) : p.language || "언어 모름",
     [transport?.name ?? (p.transport.kind || "연결 모름"), values?.join(":")].filter(Boolean).join(" "),

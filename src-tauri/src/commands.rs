@@ -3,12 +3,13 @@
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use base64::{Engine, prelude::BASE64_STANDARD};
 use labelio_core::{
     language::PrintSettings,
-    mono::MonoOptions,
+    mono::{MonoOptions, png_data_url_to_mono},
     pages::{MonoPreview, PrintPage, prepare_pages, preview},
     printer::{Printer, PrinterStatus, export},
     profile::PrinterProfile,
@@ -16,10 +17,11 @@ use labelio_core::{
     table::{TableReadOptions, extensions},
 };
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{State, ipc::Channel};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::{
+    ble::{self, Ble},
     fonts,
     picked::{PickedFiles, PickedPaths},
     printer::store::ProfileStore,
@@ -29,6 +31,13 @@ use crate::{
 type Store<'a> = State<'a, Arc<ProfileStore>>;
 type Drivers<'a> = State<'a, Arc<Registry>>;
 type Picked<'a> = State<'a, Arc<PickedFiles>>;
+type Radio<'a> = State<'a, Arc<Ble>>;
+
+/// 님봇은 화면(JS)이 프린터와 직접 이야기한다. 여기서는 프로필 보관과 블루투스 통로만 맡는다
+pub const NIIMBOT: &str = "niimbot";
+pub const BLE: &str = "ble";
+const NIIMBOT_DPI: [u32; 2] = [203, 300];
+const SCAN_MAX_MS: u64 = 15_000;
 
 /// 무엇의 명령으로 저장할지
 #[derive(Debug, Deserialize)]
@@ -358,4 +367,85 @@ mod tests {
         moved.id = saved.id;
         assert!(save(&store, &drivers, &restarted, moved).is_err());
     }
+}
+
+/// 화면이 직접 프린터로 보낼 1비트 그림
+#[derive(Debug, PartialEq, Serialize)]
+pub struct MonoBits {
+    width: u32,
+    height: u32,
+    /// 한 줄을 바이트로 올림. 왼쪽이 높은 비트, 1이 검정
+    data: Vec<u8>,
+}
+
+#[tauri::command]
+pub async fn mono_bits(png_data_url: String, options: MonoOptions) -> Result<MonoBits, String> {
+    blocking(move || {
+        let bitmap = png_data_url_to_mono(&png_data_url, options)?;
+        Ok(MonoBits {
+            width: bitmap.width,
+            height: bitmap.height,
+            data: bitmap.data,
+        })
+    })
+    .await
+}
+
+fn check_niimbot(mut profile: PrinterProfile) -> Result<PrinterProfile, String> {
+    profile.name = profile.name.trim().to_owned();
+    if profile.name.is_empty() {
+        return Err("프린터 이름을 입력해 주세요.".into());
+    }
+    if profile.language != NIIMBOT || profile.transport.kind != BLE {
+        return Err("님봇은 블루투스로만 연결할 수 있습니다.".into());
+    }
+    if !NIIMBOT_DPI.contains(&profile.dpi) {
+        return Err("님봇의 해상도는 203dpi나 300dpi입니다.".into());
+    }
+    let device = profile.transport.values.get("device").and_then(|v| v.as_str());
+    if device.is_none_or(|id| id.trim().is_empty()) {
+        return Err("프린터를 「찾기」로 골라 주세요.".into());
+    }
+    Ok(profile)
+}
+
+#[tauri::command]
+pub async fn save_niimbot_printer(
+    store: Store<'_>,
+    profile: PrinterProfile,
+) -> Result<PrinterProfile, String> {
+    let store = Arc::clone(&store);
+    blocking(move || store.save(check_niimbot(profile)?)).await
+}
+
+#[tauri::command]
+pub async fn ble_scan(radio: Radio<'_>, wait_ms: u64) -> Result<Vec<ble::Found>, String> {
+    radio
+        .scan(Duration::from_millis(wait_ms.min(SCAN_MAX_MS)))
+        .await
+}
+
+#[tauri::command]
+pub async fn ble_connect(
+    radio: Radio<'_>,
+    id: String,
+    on_event: Channel<ble::Event>,
+) -> Result<(), String> {
+    radio
+        .connect(&id, move |event| {
+            // 창이 닫혔으면 받을 곳이 없다
+            let _ = on_event.send(event);
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn ble_write(radio: Radio<'_>, id: String, data: Vec<u8>) -> Result<(), String> {
+    radio.write(&id, &data).await
+}
+
+#[tauri::command]
+pub async fn ble_disconnect(radio: Radio<'_>, id: String) -> Result<(), String> {
+    radio.disconnect(&id).await;
+    Ok(())
 }

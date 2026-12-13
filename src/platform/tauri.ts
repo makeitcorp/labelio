@@ -5,6 +5,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readTextFile, writeFile, writeTextFile } from "@tauri-apps/plugin-fs";
+import type { PrinterProfile } from "@/ipc/commands";
+import { scanBle } from "./tauri-ble";
+import { NIIMBOT_ID, niimbotForget, niimbotPrint, niimbotStatus, withNiimbot } from "./tauri-niimbot";
 import type { Platform, UpdateApi } from "./types";
 
 const LABEL_FILTERS = [{ name: "라벨리오 라벨", extensions: ["json"] }];
@@ -40,6 +43,11 @@ const updates: UpdateApi = {
     await relaunch();
   },
 };
+
+const listPrinters = () => invoke<PrinterProfile[]>("list_printers");
+/** 님봇이면 그 프로필. 님봇은 Rust의 프린터 길을 타지 않고 화면이 직접 이야기한다 */
+const niimbotProfile = async (id: string) =>
+  (await listPrinters()).find((p) => p.id === id && p.language === NIIMBOT_ID);
 
 export const tauriPlatform: Platform = {
   capabilities: {
@@ -91,16 +99,36 @@ export const tauriPlatform: Platform = {
   listFonts: () => invoke("list_fonts"),
 
   previewMono: (pngDataUrl, options) => invoke("preview_mono", { pngDataUrl, options }),
-  exportCommands: (target, pages, options) => invoke("export_commands", { target, pages, options }),
+  exportCommands: async (target, pages, options) => {
+    const language = "printerId" in target ? (await niimbotProfile(target.printerId))?.language : target.language;
+    if (language === NIIMBOT_ID) throw new Error("님봇의 명령은 파일로 저장할 수 없습니다.");
+    return invoke("export_commands", { target, pages, options });
+  },
 
-  listDrivers: () => invoke("list_drivers"),
-  listPrinters: () => invoke("list_printers"),
-  savePrinter: (profile) => invoke("save_printer", { profile }),
-  deletePrinter: (id) => invoke("delete_printer", { id }),
-  printerStatus: (id) => invoke("printer_status", { id }),
-  printLabels: (printerId, pages, options) =>
-    invoke("print_labels", { printerId, pages, options }),
+  listDrivers: async () => withNiimbot(await invoke("list_drivers")),
+  listPrinters,
+  savePrinter: async (profile) => {
+    if (profile.language !== NIIMBOT_ID) return invoke("save_printer", { profile });
+    // 기기를 바꿨을 수 있으니 붙여 둔 연결은 놓는다
+    await niimbotForget();
+    return invoke("save_niimbot_printer", { profile });
+  },
+  deletePrinter: async (id) => {
+    if (await niimbotProfile(id)) await niimbotForget();
+    await invoke("delete_printer", { id });
+  },
+  printerStatus: async (id) => {
+    const profile = await niimbotProfile(id);
+    return profile ? niimbotStatus(profile) : invoke("printer_status", { id });
+  },
+  printLabels: async (printerId, pages, options) => {
+    const profile = await niimbotProfile(printerId);
+    return profile
+      ? niimbotPrint(profile, pages, options)
+      : invoke("print_labels", { printerId, pages, options });
+  },
   pickOutputFile: () => invoke("pick_output_file"),
+  findDevices: () => scanBle(),
 
   pickTableFile: () => invoke("pick_table_file"),
   readTable: (path, options) => invoke("read_table", { path, options }),

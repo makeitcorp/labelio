@@ -14,7 +14,7 @@ import { bluetoothTransport } from "./bluetooth";
 import type { SavedDevice, WebTransport } from "./connection";
 import type { DeviceApis } from "./device-types";
 import { downloadTransport } from "./download";
-import { MAX_OFFSET_DOTS, NIIMBOT, NIIMBOT_ID } from "./niimbot-info";
+import { NIIMBOT, NIIMBOT_ID, offsetOf } from "./niimbot-info";
 import type { NiimbotJob } from "./niimbot";
 import { lookupRollSize, type NiimbotRoll, rollStatus } from "./niimbot-roll";
 import { serialTransport } from "./serial";
@@ -76,12 +76,6 @@ function toBase64(chunks: Uint8Array[]): string {
 const fileName = (name: string, extension: string) =>
   // eslint-disable-next-line no-control-regex
   `${name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim() || "label"}.${extension}`;
-
-/** 저장된 값은 손으로 고쳤을 수 있어 범위를 다시 맞춘다 */
-function offsetOf({ options }: PrinterProfile): number {
-  const dots = Math.trunc(Number(options?.offsetDots)) || 0;
-  return Math.max(-MAX_OFFSET_DOTS, Math.min(MAX_OFFSET_DOTS, dots));
-}
 
 export function webPrinters({
   wasm,

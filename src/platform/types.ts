@@ -117,6 +117,8 @@ export interface Platform {
   printLabels(printerId: string, pages: PrintPage[], options: MonoOptions): Promise<PrintResult>;
   /** 프린터 칸 종류가 "file"일 때의 「찾아보기」. 취소하면 null */
   pickOutputFile(): Promise<string | null>;
+  /** 주변의 블루투스 프린터. 기기를 직접 찾아 고르는 환경(데스크톱)에만 있다 */
+  findDevices?(): Promise<{ id: string; name: string }[]>;
 
   /** 표 파일을 고른다. 고른 경로만 readTable로 읽을 수 있다. 취소하면 null */
   pickTableFile(): Promise<string | null>;
