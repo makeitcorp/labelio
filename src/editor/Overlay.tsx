@@ -1,15 +1,27 @@
 // 편집 화면에만 보이는 것들: 선택 상자, 손잡이, 안내선, 범위 선택. 화면 px로 그린다.
 import { Fragment } from "react";
-import { Circle, Line, Rect, Text } from "react-konva";
-import type { LabelDoc, LabelElement } from "../model/types";
+import { Circle, Group, Label, Line, Rect, Tag, Text } from "react-konva";
+import type { LabelDoc, LabelElement, TextElement } from "../model/types";
+import { elementVars } from "../model/vars";
 import { imageStatus, useAssetsVersion } from "./assets";
 import { barcodeProblem } from "./barcode";
 import { checkDoc } from "./check";
-import { elementBounds, linePolygon, unionBox, type Box, type Point } from "./geometry";
+import { INK, PAPER } from "./ElementNode";
+import {
+  elementBounds,
+  groupOrigin,
+  linePolygon,
+  localSize,
+  textConfig,
+  unionBox,
+  type Box,
+  type Point,
+} from "./geometry";
 import { qrMatrix } from "./qr";
 import { handlePoint, handlesFor } from "./resize";
 import type { SnapLines } from "./snap";
 import type { CanvasColors } from "./theme";
+import { textChipSpans, type ChipSpan } from "./var-chips";
 import { boxToScreen, toScreen, type View } from "./view";
 
 const HANDLE_SIZE = 8;
@@ -251,6 +263,142 @@ export function ProblemOverlay({ elements, view, colors }: OverlayProps & { elem
               align="center"
               verticalAlign="middle"
             />
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
+const BADGE_HEIGHT = 18;
+
+/**
+ * 값이 없어 `{{이름}}`으로 남은 자리를 그 글자 자리만큼 덮고 이름표를 얹는다.
+ * 글자 요소와 같은 원점·회전으로 그려서 정렬·회전·확대에도 같이 움직인다.
+ */
+function TextChips({
+  el,
+  spans,
+  view,
+  colors,
+}: OverlayProps & { el: TextElement; spans: ChipSpan[] }) {
+  const origin = groupOrigin(el, localSize(el));
+  const { fontSize, fontFamily } = textConfig(el);
+  const cover = el.invert ? INK : PAPER;
+  return (
+    <Group x={view.x} y={view.y} scaleX={view.scale} scaleY={view.scale}>
+      <Group x={origin.x} y={origin.y} rotation={el.rotation}>
+        {spans.map((s, i) => {
+          // 글자는 줄 높이보다 클 수 있어(줄 간격 1 미만) 글자 크기만큼은 덮는다
+          const coverH = Math.max(s.height, fontSize);
+          const mid = s.y + s.height / 2;
+          const chipH = Math.min(coverH, fontSize) * 0.9;
+          const inset = Math.min(fontSize * 0.04, s.width * 0.05);
+          const chip = { x: s.x + inset, y: mid - chipH / 2, width: s.width - inset * 2, height: chipH };
+          return (
+            <Fragment key={i}>
+              <Rect x={s.x} y={mid - coverH / 2} width={s.width} height={coverH} fill={cover} />
+              {/* 반전 글자는 검은 바탕이라 옅은 칠이 안 보여 진하게 칠한다 */}
+              <Rect
+                {...chip}
+                cornerRadius={chipH / 2}
+                fill={colors.selection}
+                opacity={el.invert ? 0.9 : 0.12}
+              />
+              <Text
+                {...chip}
+                text={s.name}
+                fontFamily={fontFamily}
+                fontSize={Math.max(1, chipH * 0.62)}
+                fontStyle="600"
+                align="center"
+                verticalAlign="middle"
+                padding={chipH * 0.2}
+                wrap="none"
+                ellipsis
+                fill={el.invert ? colors.handle : colors.selection}
+              />
+            </Fragment>
+          );
+        })}
+      </Group>
+    </Group>
+  );
+}
+
+/**
+ * 글자 안에 값 없이 남은 `{{이름}}`을 이름표로 덮는다. 인쇄되지 않는다.
+ * 종이 밖 부분이 글자처럼 흐리게 덮이도록 바깥 덮개보다 먼저 그린다.
+ */
+export function VariableChips({ elements, view, colors }: OverlayProps & { elements: LabelElement[] }) {
+  useAssetsVersion();
+  return (
+    <>
+      {elements.map((el) => {
+        if (el.type !== "text") return null;
+        const spans = textChipSpans(el);
+        if (!spans?.length) return null;
+        return <TextChips key={el.id} el={el} spans={spans} view={view} colors={colors} />;
+      })}
+    </>
+  );
+}
+
+/**
+ * 변수가 들어가는 자리를 옅게 칠하고 변수 이름표를 붙인다. 인쇄되지 않는다.
+ * elements는 값을 채워 화면에 보이는 것, source는 `{{이름}}`이 남아 있는 원본이다.
+ * 글자 안에 값 없이 남은 `{{이름}}`은 VariableChips가 덮는다. 자리를 못 맞추면 여기서 옛 표시로 둔다.
+ */
+export function VariableOverlay({
+  elements,
+  source,
+  view,
+  colors,
+  values,
+}: OverlayProps & {
+  elements: LabelElement[];
+  source: LabelElement[];
+  /** 지금 보고 있는 행의 값. 표가 없으면 null */
+  values: Record<string, string> | null;
+}) {
+  useAssetsVersion();
+  // 편집 화면은 빈 값 자리에 {{이름}}을 남기지만 인쇄에는 아무것도 안 찍힌다. 이름표로 알린다
+  const empty = (name: string) =>
+    values !== null && Object.prototype.hasOwnProperty.call(values, name) && values[name].trim() === "";
+  const tag = (name: string) => (empty(name) ? `${name} (빈 값)` : name);
+  return (
+    <>
+      {elements.map((el) => {
+        const original = source.find((s) => s.id === el.id);
+        const names = original ? elementVars(original) : [];
+        if (names.length === 0) return null;
+        const spans = el.type === "text" ? textChipSpans(el) : null;
+        const chipped = new Set(spans?.map((s) => s.name));
+        // 이름표로 덮은 변수는 위 이름표에서 뺀다. 빈 값 안내는 인쇄와 달라 남긴다
+        const badge = names.filter((n) => !chipped.has(n) || empty(n));
+        const b = boxToScreen(view, elementBounds(el));
+        // 위에 자리가 없으면 상자 안쪽 위에 붙인다
+        const y = b.y - BADGE_HEIGHT - 2 >= 0 ? b.y - BADGE_HEIGHT - 2 : b.y + 2;
+        return (
+          <Fragment key={el.id}>
+            {/* QR과 바코드는 흰 칸이 물들면 모양을 읽기 어려워 테두리만 둔다 */}
+            {el.type === "text" && !spans?.length && (
+              <Rect {...b} fill={colors.selection} opacity={0.1} />
+            )}
+            <Rect {...b} stroke={colors.selection} strokeWidth={1} dash={[3, 3]} opacity={0.6} />
+            {badge.length > 0 && (
+              <Label x={b.x} y={y} opacity={0.9}>
+                <Tag fill={colors.selection} cornerRadius={4} />
+                <Text
+                  text={badge.map(tag).join(" · ")}
+                  fontSize={11}
+                  height={BADGE_HEIGHT}
+                  verticalAlign="middle"
+                  padding={5}
+                  fill={colors.handle}
+                />
+              </Label>
+            )}
           </Fragment>
         );
       })}

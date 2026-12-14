@@ -5,6 +5,7 @@ import { newDoc, newElement } from "@/model/defaults";
 import type { LabelDoc } from "@/model/types";
 import { platform } from "@/platform";
 import { useDataStore } from "@/store/data-store";
+import { suggestCopiesColumn } from "./column-links";
 import { parseIntIn } from "./int";
 import { parsePaste } from "./paste";
 import { previewRowOf, sameRow } from "./preview-row";
@@ -134,11 +135,15 @@ describe("표 고치기", () => {
     expect(addColumn(table, "이름")).toBe(table);
     expect(table.rows).toHaveLength(2);
   });
-  it("번호를 채우며 다른 열은 이어 쓴다", () => {
+  it("번호를 채울 때 한 행뿐이면 이어 쓰고, 여러 행이면 빈 행으로 늘린다", () => {
     expect(fillColumn(table, "번호", ["A", "B", "C"]).rows).toEqual([
       ["A", "Kim"],
       ["B", "이"],
-      ["C", "이"],
+      ["C", ""],
+    ]);
+    expect(fillColumn({ ...table, rows: [["1", "Kim"]] }, "번호", ["A", "B"]).rows).toEqual([
+      ["A", "Kim"],
+      ["B", "Kim"],
     ]);
     expect(fillColumn({ ...table, rows: [] }, "번호", ["A"]).rows).toEqual([["A", ""]]);
   });
@@ -153,6 +158,21 @@ describe("표 고치기", () => {
     expect(hasHandInput(manualTable(["a"], null))).toBe(false);
     expect(hasHandInput(table)).toBe(true);
     expect(hasHandInput({ ...table, path: "/tmp/a.csv" })).toBe(false);
+  });
+});
+
+describe("장수 열 권하기", () => {
+  it("장수를 뜻하는 이름을 대소문자와 앞뒤 빈칸에 상관없이 찾고 원래 이름을 돌려준다", () => {
+    for (const name of ["장수", "수량", "매수", "copies", "Copies", "QTY", " Qty "]) {
+      expect(suggestCopiesColumn(["이름", name])).toBe(name);
+    }
+  });
+  it("여럿이면 열 순서와 상관없이 「장수」를 먼저 권한다", () => {
+    expect(suggestCopiesColumn(["qty", "수량", "장수"])).toBe("장수");
+  });
+  it("이름의 일부만 같거나 없으면 권하지 않는다", () => {
+    expect(suggestCopiesColumn(["이름", "재고 수량", "수량 (2)"])).toBeNull();
+    expect(suggestCopiesColumn([])).toBeNull();
   });
 });
 
@@ -259,5 +279,19 @@ describe("표 바꾸기", () => {
     useDataStore.getState().setCurrentRow(1);
     editTable((t) => setCell(t, 0, 0, "x"));
     expect(useDataStore.getState()).toMatchObject({ checked: [false, true], currentRow: 1 });
+  });
+});
+
+describe("붙여넣기 머리글 알아보기", () => {
+  it("변수 이름과 다른 머리글도 아래에 숫자 열이 있으면 머리글로 본다", () => {
+    const r = parsePaste("성명\t사번\t수량\n김, 철수\t00123\t2\n이영희\t00456\t", ["이름", "번호"]);
+    expect(r.hasHeader).toBe(true);
+    expect(r.columns).toEqual(["성명", "사번", "수량"]);
+    expect(r.rows[0]).toEqual(["김, 철수", "00123", "2"]);
+  });
+
+  it("첫 행에 숫자가 있거나 숫자 열이 없으면 값으로 둔다", () => {
+    expect(parsePaste("김철수\t001\n이영희\t002", ["이름", "번호"]).hasHeader).toBe(false);
+    expect(parsePaste("사과\t빨강\n배\t노랑", ["이름", "색"]).hasHeader).toBe(false);
   });
 });

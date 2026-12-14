@@ -263,9 +263,18 @@ describe("checkDoc", () => {
   const check = (...elements: Parameters<typeof elementBounds>[0][]) =>
     checkDoc({ ...newDoc(), elements });
 
-  it("라벨에 딱 맞는 요소는 통과하고 1도트라도 나가면 경고다", () => {
+  it("안전 여백 안쪽은 통과하고, 가장자리에 닿으면 막지 않고 알리기만 한다", () => {
+    // 203dpi에서 1mm는 8도트
+    const inside = rect({ x: 8, y: 8, width: 464, height: 304 });
+    expect(check(inside)).toEqual([]);
+    expect(check({ ...inside, x: 7 })).toMatchObject([
+      { elementId: inside.id, kind: "near-edge", blocking: false },
+    ]);
+  });
+
+  it("라벨에 딱 맞는 요소는 가장자리 경고만, 1도트라도 나가면 라벨 밖 경고다", () => {
     const full = rect({ x: 0, y: 0, width: 480, height: 320 });
-    expect(check(full)).toEqual([]);
+    expect(check(full)).toMatchObject([{ kind: "near-edge", blocking: false }]);
     expect(check({ ...full, width: 481 })).toMatchObject([
       { elementId: full.id, kind: "outside-label", blocking: false },
     ]);
@@ -483,5 +492,15 @@ describe("터치", () => {
     expect(isDoubleTap(first, { at: { x: 20, y: 15 }, time: 1250 })).toBe(true);
     expect(isDoubleTap(first, { at: { x: 60, y: 10 }, time: 1250 })).toBe(false);
     expect(isDoubleTap(first, { at: { x: 10, y: 10 }, time: 1500 })).toBe(false);
+  });
+});
+
+describe("applyVarsForEdit", () => {
+  it("값이 빈 변수는 자리를 남기고, 값이 있으면 채운다", async () => {
+    const { applyVarsForEdit, elementVars } = await import("../model/vars");
+    const doc = { ...newDoc(), elements: [{ ...newElement("text", 10, 20), text: "{{이름}} {{번호}}" }] };
+    const [el] = applyVarsForEdit(doc, { 이름: "홍길동", 번호: " " }).elements;
+    expect(el).toMatchObject({ text: "홍길동 {{번호}}" });
+    expect(elementVars(doc.elements[0])).toEqual(["이름", "번호"]);
   });
 });

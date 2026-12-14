@@ -1,6 +1,6 @@
 import { elementBounds } from "@/editor";
 import type { LabelElement } from "@/model/types";
-import { applyVars } from "@/model/vars";
+import { applyVarsForEdit } from "@/model/vars";
 import { useDocStore } from "@/store/doc-store";
 import type { Bounds } from "./arrange";
 
@@ -8,5 +8,5 @@ import type { Bounds } from "./arrange";
 export function visibleBounds(el: LabelElement): Bounds {
   const { doc, previewVars } = useDocStore.getState();
   if (!previewVars) return elementBounds(el);
-  return elementBounds(applyVars({ ...doc, elements: [el] }, previewVars).elements[0]);
+  return elementBounds(applyVarsForEdit({ ...doc, elements: [el] }, previewVars).elements[0]);
 }

@@ -1,5 +1,5 @@
 // 님봇의 설명. 라이브러리를 불러오지 않고도 프린터 추가 폼을 그릴 수 있게 나눠 둔다
-import type { LanguageInfo } from "@/ipc/commands";
+import type { LanguageInfo, PrinterProfile } from "@/ipc/commands";
 
 export const NIIMBOT_ID = "niimbot";
 
@@ -11,13 +11,22 @@ export const NIIMBOT_BLUETOOTH = {
   optionalServices: [SERVICE],
 };
 
+/** 좌우 보정으로 밀 수 있는 최대 도트 */
+export const MAX_OFFSET_DOTS = 24;
+
+/** 저장된 값은 손으로 고쳤을 수 있어 범위를 다시 맞춘다 */
+export function offsetOf({ options }: Pick<PrinterProfile, "options">): number {
+  const dots = Math.trunc(Number(options?.offsetDots)) || 0;
+  return Math.max(-MAX_OFFSET_DOTS, Math.min(MAX_OFFSET_DOTS, dots));
+}
+
 export const NIIMBOT: LanguageInfo = {
   id: NIIMBOT_ID,
   name: "님봇 (NIIMBOT)",
   capabilities: {
     dpi: [203, 300],
-    // 물을 때마다 블루투스로 새로 붙어야 해서 묻지 않는다. 뚜껑·용지 문제는 인쇄할 때 알려 준다
-    status: false,
+    // 끼워진 롤의 크기와 남은 장수를 알려 준다. 뚜껑·용지 걸림은 인쇄할 때 알려 준다
+    status: true,
     copies: true,
     mediaKinds: ["gap", "mark", "continuous"],
     gapLength: false,
@@ -26,6 +35,18 @@ export const NIIMBOT: LanguageInfo = {
     exportExtension: null,
     experimental: true,
   },
-  options: [],
+  options: [
+    {
+      key: "offsetDots",
+      label: "좌우 보정 (도트, 8도트 = 1mm, +는 오른쪽)",
+      kind: "number",
+      required: false,
+      default: null,
+      placeholder: "0",
+      min: -MAX_OFFSET_DOTS,
+      max: MAX_OFFSET_DOTS,
+      choices: [],
+    },
+  ],
   transports: ["web-bluetooth", "web-serial"],
 };

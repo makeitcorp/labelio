@@ -4,6 +4,7 @@ import type {
   DriverList,
   ExportedCommands,
   ExportTarget,
+  FoundPrinter,
   MonoPreview,
   PrinterProfile,
   PrinterStatus,
@@ -111,11 +112,17 @@ export interface Platform {
   savePrinter(profile: PrinterProfile): Promise<PrinterProfile>;
   deletePrinter(id: string): Promise<void>;
   /** 상태를 물을 수 없는 조합이면 오류를 던진다 */
-  printerStatus(id: string): Promise<PrinterStatus>;
+  /** ask는 사용자가 눌렀을 때만 켠다. 브라우저가 기기 선택 창을 띄울 수 있다 */
+  printerStatus(id: string, ask?: boolean): Promise<PrinterStatus>;
   /** pages 순서대로 인쇄한다. 장마다 copies번씩 */
   printLabels(printerId: string, pages: PrintPage[], options: MonoOptions): Promise<PrintResult>;
   /** 프린터 칸 종류가 "file"일 때의 「찾아보기」. 취소하면 null */
   pickOutputFile(): Promise<string | null>;
+  /** 주변의 블루투스 프린터. 기기를 직접 찾아 고르는 환경(데스크톱)에만 있다 */
+  findDevices?(): Promise<{ id: string; name: string }[]>;
+
+  /** 네트워크의 프린터. 이 컴퓨터가 직접 찾을 수 있는 환경(데스크톱)에만 있다 */
+  findNetworkPrinters?(): Promise<FoundPrinter[]>;
 
   /** 표 파일을 고른다. 고른 경로만 readTable로 읽을 수 있다. 취소하면 null */
   pickTableFile(): Promise<string | null>;

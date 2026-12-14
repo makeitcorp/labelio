@@ -57,3 +57,30 @@ describe("창 닫기", () => {
     expect(await t.platform.requestClose()).toBe(true);
   });
 });
+
+describe("저장되지 않는 데이터 표", () => {
+  const withTable = (answer: Answer, dirty: boolean) => {
+    const ask = vi.fn(async () => answer);
+    const platform = memoryPlatform();
+    platform.onCloseRequest(
+      createCloseGuard({ hasUnsaved: () => dirty, hasLooseTable: () => true, ask, save: vi.fn() }),
+    );
+    return { ask, platform };
+  };
+
+  it("라벨은 저장했어도 표가 있으면 닫기 전에 알린다", async () => {
+    const stay = withTable("cancel", false);
+    expect(await stay.platform.requestClose()).toBe(false);
+    expect(stay.ask).toHaveBeenCalledWith(expect.objectContaining({ confirmText: "닫기" }));
+    expect(await withTable("confirm", false).platform.requestClose()).toBe(true);
+  });
+
+  it("라벨도 안 저장했으면 한 번만 묻고 표 이야기를 같이 한다", async () => {
+    const t = withTable("alt", true);
+    expect(await t.platform.requestClose()).toBe(true);
+    expect(t.ask).toHaveBeenCalledTimes(1);
+    expect(t.ask).toHaveBeenCalledWith(
+      expect.objectContaining({ description: expect.stringContaining("데이터 표") }),
+    );
+  });
+});

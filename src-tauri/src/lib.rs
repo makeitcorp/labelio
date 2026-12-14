@@ -1,3 +1,4 @@
+pub mod ble;
 mod commands;
 mod fonts;
 #[cfg(target_os = "macos")]
@@ -38,6 +39,7 @@ pub fn run() {
             app.manage(Arc::new(ProfileStore::new(path)));
             app.manage(Arc::new(printer::registry()));
             app.manage(Arc::new(PickedFiles::default()));
+            app.manage(Arc::new(ble::Ble::default()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -49,11 +51,25 @@ pub fn run() {
             commands::delete_printer,
             commands::printer_status,
             commands::print_labels,
+            commands::find_printers,
             commands::pick_output_file,
             commands::pick_table_file,
             commands::read_table,
             commands::list_fonts,
+            commands::mono_bits,
+            commands::save_niimbot_printer,
+            commands::ble_scan,
+            commands::ble_connect,
+            commands::ble_write,
+            commands::ble_disconnect,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            // 붙여 둔 채로 끝나면 다른 기기가 프린터에 못 붙는다
+            if let tauri::RunEvent::Exit = event {
+                let radio = Arc::clone(&app.state::<Arc<ble::Ble>>());
+                tauri::async_runtime::block_on(radio.disconnect_all());
+            }
+        });
 }

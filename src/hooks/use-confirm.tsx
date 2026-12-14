@@ -19,6 +19,8 @@ export interface ConfirmOptions {
   altText?: string;
   /** 되돌릴 수 없는 동작이면 켠다. 실행 버튼이 빨간색이 된다 */
   destructive?: boolean;
+  /** 떠 있는 질문을 밖에서 거둘 때. abort하면 이 질문만 취소로 끝난다 */
+  signal?: AbortSignal;
 }
 
 export type Answer = "confirm" | "alt" | "cancel";
@@ -57,14 +59,23 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const ask = React.useCallback<Ask>((next) => {
+    if (next.signal?.aborted) return Promise.resolve("cancel");
     // 이미 떠 있던 확인은 취소로 끝낸다. 안 그러면 앞선 호출이 영원히 기다린다
     resolver.current?.("cancel");
     setOptions(next);
     setOpen(true);
     return new Promise<Answer>((resolve) => {
       resolver.current = resolve;
+      next.signal?.addEventListener(
+        "abort",
+        () => {
+          // 이미 답했거나 다른 질문으로 바뀌었으면 그 질문을 건드리지 않는다
+          if (resolver.current === resolve) settle("cancel");
+        },
+        { once: true },
+      );
     });
-  }, []);
+  }, [settle]);
 
   const value = React.useMemo(
     () => ({ ask, confirm: async (o: ConfirmOptions) => (await ask(o)) === "confirm" }),

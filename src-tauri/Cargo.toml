@@ -5,7 +5,7 @@ default-members = [".", "crates/labelio-core"]
 
 [package]
 name = "labelio"
-version = "0.1.0"
+version = "0.2.0"
 description = "Label editor for ZPL label printers"
 authors = ["MakeIT"]
 edition = "2024"
@@ -42,6 +42,9 @@ base64 = "0.23"
 tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 fontdb = "0.24"
+btleplug = "0.13"
+futures = "0.3.34"
+tokio = { version = "1.54.2", features = ["sync", "time", "rt-multi-thread", "macros"] }
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ChevronLeftIcon, ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, HashIcon, PlusIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,13 @@ import { addRow, isEditable, MAX_TABLE_ROWS, removeRow, searchRows, setCell } fr
 
 const PAGE_SIZE = 50;
 
-export function DataTableView({ table }: { table: DataTable }) {
+interface Props {
+  table: DataTable;
+  /** 있으면 열 머리글에 「번호로 채우기」가 나온다 */
+  onFillColumn?: (column: string) => void;
+}
+
+export function DataTableView({ table, onFillColumn }: Props) {
   const checked = useDataStore((s) => s.checked);
   const currentRow = useDataStore((s) => s.currentRow);
   const setChecked = useDataStore((s) => s.setChecked);
@@ -109,9 +115,24 @@ export function DataTableView({ table }: { table: DataTable }) {
                 <th
                   key={name}
                   title={name}
-                  className="max-w-60 min-w-24 truncate px-2 py-1.5 text-left font-medium"
+                  className="max-w-60 min-w-24 px-2 py-1 text-left font-medium"
                 >
-                  {name}
+                  <span className="flex items-center gap-1">
+                    <span className="truncate">{name}</span>
+                    {editable && onFillColumn && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        className="ml-auto shrink-0 font-normal text-muted-foreground"
+                        aria-label={`${name} 열을 번호로 채우기`}
+                        title="001, 002처럼 이어지는 번호로 채우기"
+                        onClick={() => onFillColumn(name)}
+                      >
+                        <HashIcon />
+                        번호 채우기
+                      </Button>
+                    )}
+                  </span>
                 </th>
               ))}
               {editable && <th className="w-8" />}

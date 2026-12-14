@@ -4,7 +4,7 @@
 
 - 스택: Tauri 2 (Rust) + React 19 + TypeScript + Vite, UI는 shadcn(Base UI) + Tailwind 4, 캔버스는 Konva
 - 식별자: `team.makeit.labelio`
-- 목표: 모든 라벨프린터 지원. 프린터 = 언어 x 연결 x 설정. 지금은 ZPL·TSPL(실물 시험 전) x TCP·파일
+- 목표: 모든 라벨프린터 지원. 프린터 = 언어 x 연결 x 설정. 지금은 ZPL(ZT410 실물 확인)·TSPL(실물 시험 전) x TCP·파일, 님봇 x 블루투스
 
 ## 구조
 
@@ -23,7 +23,7 @@
 | `labelio-core/src/language/` | 1비트 그림 → 명령, 상태 조회 (`zpl`, `tspl`) |
 | `labelio-core/src/printer.rs`, `registry.rs` | 언어·연결·프로필을 묶는 `Printer`와 등록부. 화면은 등록부가 준 능력과 칸 정의로 폼을 그린다 |
 | `labelio-core/src/transport/` | 연결의 trait과 테스트용 `memory` |
-| `src-tauri/src/printer/` | 이 컴퓨터의 연결(`transport/`의 `tcp`, `file`), 프로필 저장(`store.rs`), 둘을 묶는 `registry()` |
+| `src-tauri/src/printer/` | 이 컴퓨터의 연결(`transport/`의 `tcp`, `file`), 프로필 저장(`store.rs`), 지브라 프린터 찾기(`discover.rs`, UDP 4201), 둘을 묶는 `registry()` |
 | `src-tauri/src/menu.rs` | macOS 메뉴. 「종료」가 창 닫기를 거쳐 저장할지 묻게 한다 |
 | `src/print/profile.ts`, `printer-store.ts` | 프로필과 폼 변환, 위 막대와 미리보기가 같이 쓰는 프린터 선택 |
 | `docs/adding-a-printer.ko.md` | 언어·연결 추가 방법 (영어판과 같이 고친다) |
@@ -46,6 +46,9 @@ cargo check -p labelio-core --target wasm32-unknown-unknown  # src-tauri에서. 
 - `@tauri-apps/*`는 `src/platform/tauri*.ts`에서만 불러온다(테스트가 검사). 화면은 `platform`을 쓰고 환경 차이는 `platform.capabilities`로만 가른다
 - 언어나 연결별 `if`·`match`를 `commands.rs`나 화면에 넣지 않는다. 능력(`Capabilities`)이나 칸 정의를 늘린다
 - 좌표·크기는 프린터 도트(정수). 화면에만 mm로 보여 준다
+- 프린터를 찾을 때 9100 포트에 말을 걸지 않는다. 지브라가 아니면 그대로 종이에 찍힌다
+- ZPL 위치 보정은 그림만 옮긴다. `^LT`·`^LS`는 프린터에 남아 다른 프로그램의 인쇄까지 민다
+- ZPL 프린터가 알려 주는 폭은 마지막 인쇄가 남긴 설정값이다. 용지 교체는 길이로만 판단한다(`rollKey`)
 - 인쇄는 사용자가 인쇄 대화상자에서 누를 때만. 테스트는 127.0.0.1의 가짜 프린터만 쓴다
 - 실제 프린터 IP, 기기 이름, 회사·고객 양식, 비밀값을 커밋하지 않는다. 예시 주소는 `192.0.2.10`
 - `window.confirm`·`alert` 대신 `useConfirm()`, 오류 문구는 `errorMessage()`

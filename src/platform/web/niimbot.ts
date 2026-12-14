@@ -1,6 +1,8 @@
 // 님봇 어댑터. 대화형 프로토콜이라 연결까지 niimbluelib이 맡는다. 라이브러리 타입은 이 파일 밖으로 나가지 않는다
 import type { EncodedImage, NiimbotAbstractClient } from "@mmote/niimbluelib";
 import type { MediaKind, MediaOptions } from "@/ipc/commands";
+import { mmToDots } from "@/model/units";
+import { type NiimbotRoll, parseRoll } from "./niimbot-roll";
 
 export interface MonoBits {
   width: number;
@@ -14,6 +16,8 @@ export interface NiimbotJob {
   device: unknown;
   dpi: number;
   media?: MediaOptions | null;
+  /** 인쇄 폭 방향으로 밀 도트 수. +는 오른쪽 */
+  offsetDots?: number;
   pages: { bits: MonoBits; copies: number }[];
 }
 
@@ -26,6 +30,50 @@ async function load(): Promise<Library> {
   const module = (await import("@mmote/niimbluelib")) as Library & { default?: Library };
   // CommonJS라 번들러에 따라 default 안에 들어온다
   return module.ImageEncoder ? module : module.default!;
+}
+
+/** 인쇄 폭을 넘는 라벨에서 한쪽에 이만큼까지는 잘라도 된다 */
+const MAX_TRIM_MM = 1.5;
+
+/** 인쇄 폭에 걸리는 방향(sideways면 세로)의 가운데 size도트만 남긴다 */
+export function trimBits(bits: MonoBits, size: number, sideways: boolean): MonoBits {
+  const stride = Math.ceil(bits.width / 8);
+  if (sideways) {
+    const skip = Math.floor((bits.height - size) / 2);
+    return { width: bits.width, height: size, data: bits.data.slice(skip * stride, (skip + size) * stride) };
+  }
+  const skip = Math.floor((bits.width - size) / 2);
+  const out = new Uint8Array(Math.ceil(size / 8) * bits.height);
+  for (let y = 0; y < bits.height; y++) {
+    for (let x = 0; x < size; x++) {
+      const from = x + skip;
+      if (bits.data[y * stride + (from >> 3)] & (0x80 >> (from & 7))) {
+        out[y * Math.ceil(size / 8) + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+  }
+  return { width: size, height: bits.height, data: out };
+}
+
+/**
+ * 인쇄 폭 방향(sideways면 세로)으로 내용을 민다. 크기는 그대로이고 밀려난 곳은 흰색이다.
+ * +는 나온 라벨의 오른쪽. sideways는 encodeBits가 시계 방향으로 돌리므로 그림에서는 위쪽이 오른쪽이 된다
+ */
+export function shiftBits(bits: MonoBits, dots: number, sideways: boolean): MonoBits {
+  if (dots === 0) return bits;
+  const { width, height, data } = bits;
+  const stride = Math.ceil(width / 8);
+  const out = new Uint8Array(stride * height);
+  const [dx, dy] = sideways ? [0, -dots] : [dots, 0];
+  for (let y = Math.max(0, dy); y < Math.min(height, height + dy); y++) {
+    for (let x = Math.max(0, dx); x < Math.min(width, width + dx); x++) {
+      const from = x - dx;
+      if (data[(y - dy) * stride + (from >> 3)] & (0x80 >> (from & 7))) {
+        out[y * stride + (x >> 3)] |= 0x80 >> (x & 7);
+      }
+    }
+  }
+  return { width, height, data: out };
 }
 
 /** direction이 left인 기종은 라벨을 시계 방향으로 90도 돌려 넣는다 */
@@ -74,24 +122,122 @@ const MEDIA_NAMES: Record<MediaKind, string> = {
   continuous: "이어진 용지",
 };
 
-export async function printNiimbot(job: NiimbotJob, stallMs = STALL_MS): Promise<void> {
-  const lib = await load();
-  const serial = job.kind === "web-serial";
+/** 라이브러리가 고른 인쇄 방식으로는 응답이 끊기는 기종. 실물로 확인한 것만 적는다 */
+const TASK_OVERRIDES: Record<string, string> = { B21S_C2B: "B1" };
+
+/** 이만큼 안 쓰면 끊어서 다른 기기가 붙을 수 있게 한다 */
+const IDLE_MS = 5 * 60_000;
+
+interface Session {
+  client: NiimbotAbstractClient;
+  timer?: ReturnType<typeof setTimeout>;
+}
+/** 붙여 둔 프린터. 붙였다 끊기를 되풀이하면 프린터가 소리를 내고 브라우저가 다시 못 붙는다 */
+const sessions = new Map<unknown, Session>();
+
+async function drop(device: unknown): Promise<void> {
+  const session = sessions.get(device);
+  if (!session) return;
+  sessions.delete(device);
+  clearTimeout(session.timer);
+  await session.client.disconnect().catch(() => {});
+}
+
+/** 붙어 있으면 그대로 쓰고, 아니면 붙인다 */
+async function connect(lib: Library, kind: string, device: unknown): Promise<NiimbotAbstractClient> {
+  const kept = sessions.get(device);
+  if (kept?.client.isConnected()) {
+    clearTimeout(kept.timer);
+    kept.timer = setTimeout(() => void drop(device), IDLE_MS);
+    return kept.client;
+  }
+  await drop(device);
+  const serial = kind === "web-serial";
   const client: NiimbotAbstractClient = serial
     ? new lib.NiimbotSerialClient()
     : new lib.NiimbotBluetoothClient();
-  // 짧게 붙었다 끊는다. 인쇄 중에 다른 질문이 끼어들지 않게 한다
+  // 인쇄 중에 다른 질문이 끼어들지 않게 한다
   client.setHeartbeatAutoStart(false);
+  const open = () =>
+    (client as { connect(options: object): Promise<unknown> }).connect(
+      serial ? { authorizedPort: device } : { authorizedDevice: device },
+    );
   try {
     try {
-      await (client as { connect(options: object): Promise<unknown> }).connect(
-        serial ? { authorizedPort: job.device } : { authorizedDevice: job.device },
-      );
+      await open();
     } catch (e) {
-      throw new Error(`프린터에 연결하지 못했습니다: ${explain(lib, e)}`);
+      if (serial) throw e;
+      // 한 번 끊은 블루투스 기기는 브라우저가 다시 봐야 붙는다
+      await seen(device);
+      await open();
     }
+  } catch (e) {
+    await client.disconnect().catch(() => {});
+    throw new Error(`프린터에 연결하지 못했습니다: ${explain(lib, e)}`);
+  }
+  sessions.set(device, { client, timer: setTimeout(() => void drop(device), IDLE_MS) });
+  return client;
+}
+
+/** 붙여 둔 프린터를 모두 끊는다 */
+export async function disconnectNiimbot(): Promise<void> {
+  await Promise.all([...sessions.keys()].map(drop));
+}
+
+/** 기기의 광고를 한 번 받을 때까지 기다린다. 지원하지 않는 브라우저는 잠깐만 쉰다 */
+async function seen(device: unknown, timeoutMs = 6000): Promise<void> {
+  const target = device as EventTarget & {
+    watchAdvertisements?: (options: { signal: AbortSignal }) => Promise<void>;
+  };
+  if (typeof target.watchAdvertisements !== "function") {
+    await new Promise((done) => setTimeout(done, 1000));
+    return;
+  }
+  const stop = new AbortController();
+  try {
+    await new Promise<void>((done) => {
+      const timer = setTimeout(done, timeoutMs);
+      target.addEventListener(
+        "advertisementreceived",
+        () => {
+          clearTimeout(timer);
+          done();
+        },
+        { once: true, signal: stop.signal },
+      );
+      target.watchAdvertisements!({ signal: stop.signal }).catch(() => {
+        clearTimeout(timer);
+        done();
+      });
+    });
+  } finally {
+    stop.abort();
+  }
+}
+
+/** 끼워진 라벨 롤. 태그가 없거나 읽지 못하면 null */
+export async function readNiimbotRoll(kind: string, device: unknown): Promise<NiimbotRoll | null> {
+  const lib = await load();
+  const client = await connect(lib, kind, device);
+  try {
+    // 라이브러리의 해석은 새 펌웨어의 덧붙은 칸에서 실패하므로 원본을 직접 읽는다
+    const packet = await client.sendPacketWaitResponse(lib.PacketGenerator.rfidInfo(), 3000);
+    return parseRoll(Uint8Array.from(packet.data));
+  } catch {
+    await drop(device);
+    return null;
+  } finally {
+    // 시리얼 포트는 쥐고 있으면 다른 프로그램이 못 쓴다
+    if (kind === "web-serial") await drop(device);
+  }
+}
+
+export async function printNiimbot(job: NiimbotJob, stallMs = STALL_MS): Promise<void> {
+  const lib = await load();
+  const client = await connect(lib, job.kind, job.device);
+  try {
     const meta = client.getModelMetadata();
-    const taskName = client.getPrintTaskType();
+    const taskName = (meta && TASK_OVERRIDES[meta.model]) || client.getPrintTaskType();
     if (!meta || !taskName) {
       throw new Error("아직 지원하지 않는 님봇 기종입니다.");
     }
@@ -116,21 +262,26 @@ export async function printNiimbot(job: NiimbotJob, stallMs = STALL_MS): Promise
       labelType = tagged !== undefined && meta.paperTypes.includes(tagged) ? tagged : meta.paperTypes[0];
     }
 
-    const images = job.pages.map(({ bits, copies }) => ({
-      image: encodeBits(lib, bits, meta.printDirection),
-      copies,
-    }));
+    // 50mm 라벨처럼 인쇄 폭보다 조금 넓은 용지는 양쪽을 고르게 잘라 찍는다. 그보다 넓으면 크기가 틀린 것이다
     const { printheadWidth } = client.getPrinterInfo();
-    for (const { image } of images) {
-      if (printheadWidth && image.cols > printheadWidth) {
-        throw new Error(
-          `라벨이 ${model}의 인쇄 폭(${printheadWidth}도트)보다 넓습니다(${image.cols}도트). 라벨 크기나 인쇄 방향을 바꿔 주세요.`,
-        );
+    const sideways = meta.printDirection === "left";
+    const images = job.pages.map(({ bits, copies }) => {
+      const across = sideways ? bits.height : bits.width;
+      if (printheadWidth && across > printheadWidth) {
+        if (across - printheadWidth > 2 * mmToDots(MAX_TRIM_MM, job.dpi)) {
+          throw new Error(
+            `라벨이 ${model}의 인쇄 폭(${printheadWidth}도트)보다 넓습니다(${across}도트). 라벨 크기나 인쇄 방향을 바꿔 주세요.`,
+          );
+        }
       }
-    }
+      // 먼저 밀고 자른다. 넓은 라벨은 어차피 버릴 가장자리부터 밀려 나간다
+      bits = shiftBits(bits, job.offsetDots ?? 0, sideways);
+      if (printheadWidth && across > printheadWidth) bits = trimBits(bits, printheadWidth, sideways);
+      return { image: encodeBits(lib, bits, meta.printDirection), copies };
+    });
 
     const totalPages = images.reduce((n, { copies }) => n + copies, 0);
-    const task = client.protocol.newPrintTask(taskName, { totalPages, density, labelType });
+    const task = client.protocol.newPrintTask(taskName as Parameters<typeof client.protocol.newPrintTask>[0], { totalPages, density, labelType });
     let page = 0;
     try {
       await untilStalled(client, stallMs, async () => {
@@ -151,8 +302,12 @@ export async function printNiimbot(job: NiimbotJob, stallMs = STALL_MS): Promise
     } finally {
       await client.protocol.printEnd().catch(() => {});
     }
+  } catch (e) {
+    // 어디서 멈췄는지 모르니 다음에는 새로 붙는다
+    await drop(job.device);
+    throw e;
   } finally {
-    await client.disconnect().catch(() => {});
+    if (job.kind === "web-serial") await drop(job.device);
   }
 }
 

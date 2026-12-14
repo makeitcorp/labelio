@@ -53,6 +53,9 @@ interface Props {
   onRefreshStatus: () => void;
 }
 
+/** 막지 않는 경고의 글자색. 막는 문제(빨강)와 구분한다 */
+const WARNING_TEXT = "text-amber-700 dark:text-amber-400";
+
 export function PrintDialog({ open, onOpenChange, ...props }: Props) {
   // 확인창을 누르거나 보내는 중일 때 바깥 클릭·Esc로 닫히지 않게 한다
   const locked = React.useRef(false);
@@ -161,6 +164,9 @@ function PrintBody({
       blocking: true,
     });
   }
+  // 같은 문구를 상태 줄과 경고 목록에 두 번 적지 않는다
+  const statusText = statusState.error ?? statusState.status?.message;
+  const statusShown = statusText !== undefined && notices.some((n) => n.message === statusText);
   const findings = (check.findings ?? []).map((f) => ({
     message: job.fromTable
       ? `${f.message}: ${
@@ -184,6 +190,19 @@ function PrintBody({
     locked.current = true;
     setPrintError(null);
     try {
+      // 값을 못 받은 변수는 {{이름}}이 종이에 그대로 찍힌다. 라벨을 버리기 전에 한 번 묻는다
+      if (
+        job.rawVars.length > 0 &&
+        !(await confirm({
+          title: "변수 이름이 그대로 인쇄됩니다",
+          description: `${job.rawVars.map((n) => `{{${n}}}`).join(", ")}에 넣을 값이 없습니다. ${
+            job.fromTable ? "「데이터」에서 열을 연결하면 값이 들어갑니다." : "「데이터」에서 값을 넣으면 채워집니다."
+          }`,
+          confirmText: "그대로 인쇄",
+        }))
+      ) {
+        return;
+      }
       if (
         !toFile &&
         total > CONFIRM_OVER &&
@@ -282,7 +301,9 @@ function PrintBody({
               프린터 상태:{" "}
               {statusState.loading
                 ? "확인하는 중"
-                : (statusState.error ?? statusState.status?.message ?? "모름")}
+                : statusShown
+                  ? "확인이 필요합니다 (아래 경고)"
+                  : (statusState.error ?? statusState.status?.message ?? "모름")}
             </span>
             <Button
               variant="ghost"
@@ -299,14 +320,16 @@ function PrintBody({
         {!tooMany && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate">
-              인쇄 전 검사:{" "}
+              라벨 내용 검사:{" "}
               {check.error
                 ? "실패"
                 : check.findings === null
                   ? `${check.done} / ${rows.length} 확인하는 중`
                   : check.findings.length === 0
                     ? "문제 없음"
-                    : `문제 ${check.findings.length}가지`}
+                    : check.findings.some((f) => f.blocking)
+                      ? `인쇄할 수 없는 문제 ${check.findings.filter((f) => f.blocking).length}가지`
+                      : "막는 문제 없음"}
             </span>
             <Button
               variant="ghost"
@@ -321,11 +344,16 @@ function PrintBody({
         )}
 
         {messages.length > 0 && (
-          <ul className="flex flex-col gap-1 rounded-md bg-destructive/10 p-2 text-xs text-destructive">
+          <ul
+            className={cn(
+              "flex flex-col gap-1 rounded-md p-2 text-xs",
+              blockingCount > 0 ? "bg-destructive/10" : "bg-amber-500/10",
+            )}
+          >
             {messages.map((m) => (
               <li
                 key={m.message}
-                className={cn("flex gap-1.5", m.blocking && "font-medium")}
+                className={cn("flex gap-1.5", m.blocking ? "font-medium text-destructive" : WARNING_TEXT)}
               >
                 {m.blocking ? (
                   <CircleXIcon className="mt-0.5 size-3.5 shrink-0" />
@@ -354,7 +382,12 @@ function PrintBody({
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border pt-4">
         {/* 목록이 스크롤 아래에 가려져 있어도 누르기 전에 알 수 있게 한다 */}
         {messages.length > 0 && (
-          <span className="mr-auto flex items-center gap-1 text-xs text-destructive">
+          <span
+            className={cn(
+              "mr-auto flex items-center gap-1 text-xs",
+              blockingCount > 0 ? "text-destructive" : WARNING_TEXT,
+            )}
+          >
             <TriangleAlertIcon className="size-3.5" />
             {[
               blockingCount > 0 && `막힌 문제 ${blockingCount}건`,

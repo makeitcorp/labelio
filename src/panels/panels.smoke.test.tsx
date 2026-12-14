@@ -101,11 +101,13 @@ it("자동 줄임이 켜져 있으면 최소 크기와 줄 수를 보여 준다"
   expect(html).not.toContain("자동 줄임을 켜면");
 });
 
-it("표가 있으면 열 넣기, 없으면 변수 넣기", () => {
+it("표가 있든 없든 변수 넣기로 부른다", () => {
   setState(["text"]);
   expect(render(<SidePanel />)).toContain("변수 넣기");
   Object.assign(useDataStore.getInitialState(), {
     table: { columns: ["이름"], rows: [], sourceName: "붙여넣기" },
   });
-  expect(render(<SidePanel />)).toContain("열 넣기");
+  const html = render(<SidePanel />);
+  expect(html).toContain("변수 넣기");
+  expect(html).not.toContain("열 넣기");
 });

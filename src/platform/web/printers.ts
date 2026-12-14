@@ -14,8 +14,9 @@ import { bluetoothTransport } from "./bluetooth";
 import type { SavedDevice, WebTransport } from "./connection";
 import type { DeviceApis } from "./device-types";
 import { downloadTransport } from "./download";
-import { NIIMBOT, NIIMBOT_ID } from "./niimbot-info";
+import { NIIMBOT, NIIMBOT_ID, offsetOf } from "./niimbot-info";
 import type { NiimbotJob } from "./niimbot";
+import { lookupRollSize, type NiimbotRoll, rollStatus } from "./niimbot-roll";
 import { serialTransport } from "./serial";
 import { usbTransport } from "./usb";
 import type { Wasm } from "./wasm";
@@ -33,6 +34,8 @@ interface Deps {
   apis: DeviceApis;
   storage: () => Pick<Storage, "getItem" | "setItem">;
   printNiimbot: (job: NiimbotJob) => Promise<void>;
+  readNiimbotRoll: (kind: string, device: unknown) => Promise<NiimbotRoll | null>;
+  fetch?: typeof fetch;
 }
 
 type PrinterApi = Pick<
@@ -74,7 +77,14 @@ const fileName = (name: string, extension: string) =>
   // eslint-disable-next-line no-control-regex
   `${name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim() || "label"}.${extension}`;
 
-export function webPrinters({ wasm, apis, storage, printNiimbot }: Deps): PrinterApi {
+export function webPrinters({
+  wasm,
+  apis,
+  storage,
+  printNiimbot,
+  readNiimbotRoll,
+  fetch: fetcher,
+}: Deps): PrinterApi {
   const devices = [
     apis.bluetooth && bluetoothTransport(apis.bluetooth),
     apis.serial && serialTransport(apis.serial),
@@ -159,7 +169,8 @@ export function webPrinters({ wasm, apis, storage, printNiimbot }: Deps): Printe
       return { bits: monoBits(pngDataUrl, options), copies };
     });
     const { dpi, media, transport } = profile;
-    await printNiimbot({ kind: transport.kind, device, dpi, media, pages: jobs });
+    const offsetDots = offsetOf(profile);
+    await printNiimbot({ kind: transport.kind, device, dpi, media, offsetDots, pages: jobs });
     return { sent: jobs.reduce((n, j) => n + j.copies, 0) };
   };
 
@@ -215,12 +226,27 @@ export function webPrinters({ wasm, apis, storage, printNiimbot }: Deps): Printe
       live.delete(id);
     },
 
-    printerStatus: (id) =>
-      inTurn(async () => {
+    printerStatus: async (id, ask = false) => {
+      // 선택 창은 누른 직후에만 열리므로 다른 일보다 먼저 한다
+      if (ask) await deviceFor(get(id)).catch(() => null);
+      return inTurn(async () => {
         const saved = get(id);
         const { profile } = saved;
         const transport = transportOf(profile);
-        if (!transport.info.bidirectional || profile.language === NIIMBOT_ID) {
+        if (profile.language === NIIMBOT_ID) {
+          const device = await known(saved);
+          if (device === null) {
+            return offline("프린터를 다시 골라야 합니다. 위 막대의 「연결」을 누르면 선택 창이 뜹니다.");
+          }
+          try {
+            const roll = await readNiimbotRoll(profile.transport.kind, device);
+            const size = roll && (await lookupRollSize(roll.barcode, fetcher));
+            return rollStatus(roll, size, profile.dpi);
+          } catch (e) {
+            return offline(reason(e));
+          }
+        }
+        if (!transport.info.bidirectional) {
           throw new Error("이 프린터는 상태를 조회할 수 없습니다.");
         }
         const { startStatus } = await wasm();
@@ -249,7 +275,8 @@ export function webPrinters({ wasm, apis, storage, printNiimbot }: Deps): Printe
         } finally {
           session.free();
         }
-      }),
+      });
+    },
 
     printLabels: async (printerId, pages, options): Promise<PrintResult> => {
       const saved = get(printerId);

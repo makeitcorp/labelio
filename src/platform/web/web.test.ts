@@ -12,7 +12,7 @@ import type {
   SerialPortLike,
   UsbDevice,
 } from "./device-types";
-import { encodeBits, printNiimbot } from "./niimbot";
+import { disconnectNiimbot, encodeBits, printNiimbot, readNiimbotRoll, shiftBits, trimBits } from "./niimbot";
 import { webPrinters } from "./printers";
 import { serialTransport } from "./serial";
 import { usbTransport } from "./usb";
@@ -262,12 +262,50 @@ describe("님봇", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
-  it("두 장을 장수만큼 보내고 마무리한 뒤 끊는다", async () => {
+  it("인쇄 폭을 넘는 라벨은 가운데만 남긴다", () => {
+    // 12도트 폭 두 줄: 첫 줄은 왼쪽 끝과 오른쪽 끝, 둘째 줄은 5번째 점
+    const wide = { width: 12, height: 2, data: bytes(0b10000000, 0b00010000, 0b00001000, 0) };
+    expect(trimBits(wide, 8, false)).toEqual({ width: 8, height: 2, data: bytes(0, 0b00100000) });
+    const tall = { width: 8, height: 4, data: bytes(1, 2, 3, 4) };
+    expect(trimBits(tall, 2, true)).toEqual({ width: 8, height: 2, data: bytes(2, 3) });
+  });
+
+  it("좌우 보정은 크기를 그대로 두고 밀며, 밀려난 곳은 흰색이다", () => {
+    // 12도트 폭: 왼쪽 끝, 8번째, 오른쪽 끝 점
+    const wide = { width: 12, height: 1, data: bytes(0b10000001, 0b00010000) };
+    expect(shiftBits(wide, 0, false)).toEqual(wide);
+    expect(shiftBits(wide, 2, false)).toEqual({ ...wide, data: bytes(0b00100000, 0b01000000) });
+    expect(shiftBits(wide, -2, false)).toEqual({ ...wide, data: bytes(0b00000100, 0b01000000) });
+    expect(shiftBits(wide, 24, false)).toEqual({ ...wide, data: bytes(0, 0) });
+    expect(shiftBits(wide, -24, false)).toEqual({ ...wide, data: bytes(0, 0) });
+
+    const tall = { width: 8, height: 4, data: bytes(1, 2, 3, 4) };
+    expect(shiftBits(tall, 1, true)).toEqual({ ...tall, data: bytes(2, 3, 4, 0) });
+    expect(shiftBits(tall, -1, true)).toEqual({ ...tall, data: bytes(0, 1, 2, 3) });
+    expect(shiftBits(tall, 24, true)).toEqual({ ...tall, data: bytes(0, 0, 0, 0) });
+  });
+
+  it("옆으로 나오는 기종도 +면 인쇄 머리의 오른쪽으로 민다", () => {
+    const dot = { width: 8, height: 8, data: bytes(0, 0, 0, 0b1000_0000, 0, 0, 0, 0) };
+    const column = (dots: number) => {
+      const [row] = encodeBits(niimbluelib, shiftBits(dot, dots, true), "left").rowsData;
+      return Math.clz32(row.rowDataBlack![0]) - 24;
+    };
+    expect([column(0), column(2), column(-2)]).toEqual([4, 6, 2]);
+  });
+
+  it("두 장을 장수만큼 보내고 마무리한 뒤 붙여 둔다", async () => {
     const { device, gatt, commands } = fakeB1();
     await printNiimbot(job(device));
     expect(commands.filter((c) => c === 0x03)).toHaveLength(2);
     expect(commands.filter((c) => c === 0xe3)).toHaveLength(2);
     expect(commands[commands.length - 1]).toBe(0xf3);
+    // 붙였다 끊기를 되풀이하지 않는다. 같은 연결로 롤도 읽는다
+    expect(gatt.connected).toBe(true);
+    const connects = commands.filter((c) => c === 0xc1).length;
+    await readNiimbotRoll("web-bluetooth", device);
+    expect(commands.filter((c) => c === 0xc1)).toHaveLength(connects);
+    await disconnectNiimbot();
     expect(gatt.connected).toBe(false);
   }, 15_000);
 
@@ -337,6 +375,7 @@ describe("프린터 등록과 인쇄", () => {
       apis,
       storage: () => ({ getItem: (k) => store.get(k) ?? null, setItem: (k, v) => void store.set(k, v) }),
       printNiimbot,
+      readNiimbotRoll: async () => null,
     });
     return { printers, store, session, printNiimbot };
   }
@@ -426,6 +465,24 @@ describe("프린터 등록과 인쇄", () => {
     );
     await expect(printers.printLabels(id, [{ ...page, copies: 1000 }], mono)).rejects.toThrow("1~999");
     await expect(printers.exportCommands({ printerId: id }, [page], mono)).rejects.toThrow("저장할 수 없습니다");
+  });
+
+  it("님봇의 좌우 보정은 정수로 읽어 범위 안에서 넘긴다", async () => {
+    const { requestDevice } = ble();
+    const { printers, printNiimbot } = setup({ bluetooth: { requestDevice } });
+    const cases: [PrinterProfile["options"], number][] = [
+      [undefined, 0],
+      [{ offsetDots: -8 }, -8],
+      [{ offsetDots: 3.7 }, 3],
+      [{ offsetDots: 100 }, 24],
+      [{ offsetDots: -100 }, -24],
+      [{ offsetDots: "글자" }, 0],
+    ];
+    for (const [options, offsetDots] of cases) {
+      const { id } = await printers.savePrinter({ ...profile("web-bluetooth", "niimbot"), options });
+      await printers.printLabels(id, [page], mono);
+      expect(printNiimbot).toHaveBeenLastCalledWith(expect.objectContaining({ offsetDots }));
+    }
   });
 
   it("명령 파일은 조각을 이어 붙인다", async () => {
