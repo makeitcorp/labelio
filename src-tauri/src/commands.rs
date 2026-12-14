@@ -24,7 +24,10 @@ use crate::{
     ble::{self, Ble},
     fonts,
     picked::{PickedFiles, PickedPaths},
-    printer::store::ProfileStore,
+    printer::{
+        discover::{self, FoundPrinter},
+        store::ProfileStore,
+    },
     table::{self, TableFile},
 };
 
@@ -151,6 +154,23 @@ pub async fn print_labels(
         let (jobs, sent) = prepare_pages(&pages, options)?;
         Printer::new(&drivers, store.get(&printer_id)?)?.print(&jobs)?;
         Ok(PrintResult { sent })
+    })
+    .await
+}
+
+/// 네트워크에서 프린터를 찾는다. 인쇄되는 것은 없다
+#[tauri::command]
+pub async fn find_printers(store: Store<'_>) -> Result<Vec<FoundPrinter>, String> {
+    let store = Arc::clone(&store);
+    blocking(move || {
+        // 등록한 프린터를 못 읽어도 찾기는 할 수 있다
+        let known: Vec<String> = store
+            .list()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|p| p.transport.values.get("host")?.as_str().map(str::to_owned))
+            .collect();
+        discover::find(&known)
     })
     .await
 }

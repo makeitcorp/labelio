@@ -4,6 +4,7 @@ import type {
   DriverList,
   ExportedCommands,
   ExportTarget,
+  FoundPrinter,
   MonoPreview,
   PrinterProfile,
   PrinterStatus,
@@ -119,6 +120,9 @@ export interface Platform {
   pickOutputFile(): Promise<string | null>;
   /** 주변의 블루투스 프린터. 기기를 직접 찾아 고르는 환경(데스크톱)에만 있다 */
   findDevices?(): Promise<{ id: string; name: string }[]>;
+
+  /** 네트워크의 프린터. 이 컴퓨터가 직접 찾을 수 있는 환경(데스크톱)에만 있다 */
+  findNetworkPrinters?(): Promise<FoundPrinter[]>;
 
   /** 표 파일을 고른다. 고른 경로만 readTable로 읽을 수 있다. 취소하면 null */
   pickTableFile(): Promise<string | null>;

@@ -146,7 +146,14 @@ mod tests {
                     "density": { "min": 0, "max": 30 }, "speed": { "min": 1, "max": 14 },
                     "exportExtension": "zpl", "experimental": false
                 },
-                "options": []
+                "options": [
+                    { "key": "offsetX", "label": "좌우 보정 (도트, +는 오른쪽)", "kind": "number",
+                      "required": false, "default": null, "placeholder": "0",
+                      "min": -80, "max": 80, "choices": [] },
+                    { "key": "offsetY", "label": "상하 보정 (도트, +는 아래)", "kind": "number",
+                      "required": false, "default": null, "placeholder": "0",
+                      "min": -80, "max": 80, "choices": [] }
+                ]
             })
         );
         let tspl = &list["languages"][1];

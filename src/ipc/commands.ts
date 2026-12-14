@@ -105,6 +105,14 @@ export interface PrinterProfile {
   options?: FieldValues | null;
 }
 
+/** 네트워크에서 찾은 프린터. 이것만으로 등록할 수 있다 */
+export interface FoundPrinter {
+  host: string;
+  model: string;
+  language: string;
+  dpi: number;
+}
+
 export interface PrinterStatus {
   /** 프린터가 응답했는지 */
   online: boolean;

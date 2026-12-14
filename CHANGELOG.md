@@ -15,9 +15,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - Niimbot in the desktop app over Bluetooth: find the printer once, and it reconnects by itself afterwards. Roll size, remaining labels and printing work as in the web version. Checked on macOS with a B21S (printing from the desktop app is not checked yet)
 - Niimbot: a per-printer left/right print offset in dots
 - The data window offers to use a column named like "quantity" as the copies column
+- Network printers (desktop): Zebra printers on this and nearby subnets are found by themselves, and one click registers them. Found with a real ZT410 across subnets. Nothing is printed while searching
+- Network printers: status and roll size are checked every 20 seconds, so a roll of a different length is noticed by itself
+- ZPL: per-printer left/right and up/down print offsets in dots. Only the picture is moved, so other programs using the same printer are not affected
 
 ### Changed
 
+- ZPL printing over the network is now tested on a real Zebra ZT410
+- The printer name is optional. The model or address is used when it is empty
 - Niimbot (web): the Bluetooth connection is kept open while in use and closed after 5 minutes idle
 - The printer status icon turns green when ready, and clicking it opens the device chooser when the device must be picked again
 - Filling a number range into a table with several rows adds blank rows instead of copying the last row
@@ -27,6 +32,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- A roll whose measured length is up to 0.5 mm off the label size is no longer taken for a different roll. ZPL printers report the length their sensor measured
 - Niimbot B21S (C2B) printing stalled with the print method the library picks. Tested on a real B21S
 
 ## [0.1.0] - 2026-12-12

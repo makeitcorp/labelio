@@ -1,6 +1,7 @@
 //! 이 컴퓨터에서 쓰는 프린터: 소켓과 파일 연결, 등록한 프린터 저장.
 //! 언어와 그 밖의 공통 부분은 `labelio-core`에 있다.
 
+pub mod discover;
 pub mod store;
 mod transport;
 

@@ -51,6 +51,7 @@ pub fn run() {
             commands::delete_printer,
             commands::printer_status,
             commands::print_labels,
+            commands::find_printers,
             commands::pick_output_file,
             commands::pick_table_file,
             commands::read_table,

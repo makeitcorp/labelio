@@ -20,7 +20,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { LabelSize } from "@/model/types";
 import { useDocStore } from "@/store/doc-store";
-import { ROLL_CHANGED, rollFit } from "./checks";
+import { ROLL_CHANGED, rollFit, rollKey } from "./checks";
 import { PrintDialog } from "./print-dialog";
 import { PrinterManager } from "./printer-manager";
 import { canAskStatus, fileOutput } from "./profile";
@@ -35,21 +35,23 @@ function StatusIcon({ status, error, loading }: StatusState) {
 
 /** 상단 막대에 들어가는 프린터 선택 + 인쇄 버튼 */
 export function PrintControls() {
-  const { drivers, printers, selected, select, reload, statusState, refreshStatus } = usePrinters();
   const [managing, setManaging] = React.useState(false);
   const [printing, setPrinting] = React.useState(false);
+  // 인쇄하는 동안 상태를 물으면 프린터가 연결을 하나만 받아 서로 막는다
+  const { drivers, printers, selected, select, reload, statusState, refreshStatus } =
+    usePrinters(printing);
 
   // 끼워진 용지가 지금 라벨과 다르면 파일 쪽에 알린다. 저장 여부를 물어야 해서 거기서 처리한다
   const roll = statusState.status;
-  const rollKey = roll?.labelWidthDots != null ? `${roll.labelWidthDots}x${roll.labelLengthDots}` : null;
+  const key = rollKey(selected?.language, roll);
   React.useEffect(() => {
-    if (!rollKey) return;
+    if (!key) return;
     // 맞는 용지로 돌아온 것도 알려야 묻던 것을 거둘 수 있다
     const fit = rollFit(useDocStore.getState().doc.label, roll);
     window.dispatchEvent(new CustomEvent<LabelSize | null>(ROLL_CHANGED, { detail: fit }));
     // 용지가 바뀔 때만 본다. 사용자가 크기를 고칠 때마다 되돌리지 않는다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rollKey]);
+  }, [key]);
 
   const hasStatus = selected !== null && canAskStatus(drivers, selected);
   const toFile = selected && fileOutput(drivers, selected);

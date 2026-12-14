@@ -5,6 +5,7 @@ import type {
   ExportTarget,
   FieldDef,
   FieldValues,
+  FoundPrinter,
   LanguageInfo,
   MediaKind,
   MediaOptions,
@@ -210,11 +211,29 @@ function parseMedia(c: Capabilities, media: PrinterForm["media"]): MediaOptions 
   return out;
 }
 
+/** 이름을 비워 두면 쓰는 이름. 주소가 있으면 주소, 없으면 언어의 짧은 이름 */
+export function autoName(drivers: DriverList, form: PrinterForm): string {
+  const host = form.transport.host?.trim();
+  return host || findLanguage(drivers, form.language)?.name.replace(/\s*\(.*\)$/, "") || "프린터";
+}
+
+/** 찾은 프린터를 묻지 않고 등록할 프로필. 같은 모델이 이미 있으면 번호를 붙인다 */
+export function profileFromFound(found: FoundPrinter, names: string[]): PrinterProfile {
+  let name = found.model;
+  for (let n = 2; names.includes(name); n++) name = `${found.model} ${n}`;
+  return {
+    id: "",
+    name,
+    language: found.language,
+    transport: { kind: "tcp", host: found.host, port: 9100 },
+    dpi: found.dpi,
+  };
+}
+
 const filled = <T extends object>(o: T) => (Object.keys(o).length > 0 ? o : undefined);
 
 export function parseForm(drivers: DriverList, form: PrinterForm): Omit<PrinterProfile, "id"> {
-  const name = form.name.trim();
-  if (!name) throw new Error("프린터 이름을 넣어 주세요");
+  const name = form.name.trim() || autoName(drivers, form);
   const language = findLanguage(drivers, form.language);
   if (!language) throw new Error("프린터 언어를 골라 주세요");
   const transport = findTransport(drivers, form.transportKind);
