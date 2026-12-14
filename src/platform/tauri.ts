@@ -129,6 +129,7 @@ export const tauriPlatform: Platform = {
   },
   pickOutputFile: () => invoke("pick_output_file"),
   findDevices: () => scanBle(),
+  findNetworkPrinters: () => invoke("find_printers"),
 
   pickTableFile: () => invoke("pick_table_file"),
   readTable: (path, options) => invoke("read_table", { path, options }),

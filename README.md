@@ -14,7 +14,7 @@ Built with Tauri 2 (Rust), React and TypeScript.
 
 **Early development.** Please read this before you rely on it:
 
-- **Not tested on a real printer yet.** So far, ZPL print jobs have only been sent to a fake TCP printer. The ZPL it received was turned back into an image and matched the preview. TSPL has only been checked by automated tests.
+- **Tested on one ZPL printer.** The current code has printed text, a QR code and a Code 128 barcode over the network on a Zebra ZT410 (203 dpi), and both codes could be read back. v0.1.0 was made before this test. TSPL has only been checked by automated tests.
 - **Barcodes have only been read by software decoders**, not scanned from printed labels.
 - **The web version is still being prepared.** Its printer connections have only been checked with fake devices.
 - **The app has only been run on macOS.** Build settings for Windows and Linux exist, but nobody has checked them.
@@ -58,14 +58,14 @@ A printer works when the app supports both its **language** and its **connection
 
 | Language | Network (TCP) | Command file | Bluetooth LE, USB |
 |---|---|---|---|
-| ZPL (Zebra and compatible) | Not tested on a real printer | Available | Planned |
+| ZPL (Zebra and compatible) | Tested on a Zebra ZT410 | Available | Planned |
 | TSPL (TSC and compatible) | Not tested on a real printer | Available | Planned |
 | EPL | Planned | Planned | Planned |
 | ESC/POS labels | Planned | Planned | Planned |
 | Niimbot | Not available | Not available | Bluetooth LE, tested on a B21S only |
 | Brother, DYMO | Planned | Planned | Planned |
 
-"Planned" means there is no code for it yet. The default network port is 9100. The app can also read the printer's status over the network, which has not been tested on a real printer either.
+"Planned" means there is no code for it yet. The default network port is 9100. The app can also read the printer's status and label length over the network, and the desktop app finds Zebra printers on this and nearby subnets. All of this was checked on the ZT410.
 
 If you try a printer, please share the result with the "Printer support" issue form. To add one yourself, see [Adding a printer](docs/adding-a-printer.md).
 
@@ -122,7 +122,7 @@ The contents of your data table are **not** saved in the label file. Only the li
 
 ## Roadmap
 
-- Test ZPL and TSPL on real printers, and scan printed barcodes
+- Test TSPL on a real printer, and ZPL on more models
 - Check the app on Windows and Linux
 - Signing and notarization for macOS
 - More connections: Bluetooth LE and USB

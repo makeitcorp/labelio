@@ -13,9 +13,12 @@ import { useConfirm } from "@/hooks/use-confirm";
 import type { DriverList, PrinterProfile } from "@/ipc/commands";
 import { errorMessage } from "@/lib/error-message";
 import { platform } from "@/platform";
+import { NetworkPrinters } from "./network-printers";
 import { PrinterFormView } from "./printer-form";
 import { usePrinterStore } from "./printer-store";
 import { describeProfile, formFrom, newForm, parseForm, type PrinterForm } from "./profile";
+
+const canSearch = platform.findNetworkPrinters !== undefined;
 
 interface Props {
   open: boolean;
@@ -35,7 +38,7 @@ export function PrinterManager({ open, onOpenChange, ...props }: Props) {
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-md">
         <DialogHeader>
           <DialogTitle>프린터 관리</DialogTitle>
-          <DialogDescription>프린터 언어와 연결 방식을 골라 등록합니다.</DialogDescription>
+          <DialogDescription>이름은 정하지 않아도 되고, 나중에 바꿀 수 있습니다.</DialogDescription>
         </DialogHeader>
         <ManagerBody {...props} locked={locked} />
       </DialogContent>
@@ -59,6 +62,8 @@ function ManagerBody({
   // 손대기 전에는 null. 등록부가 늦게 와도 그때의 기본값으로 시작한다
   const [draft, setDraft] = React.useState<PrinterForm | null>(null);
   const [busy, setBusy] = React.useState(false);
+  // 찾을 수 있는 환경에서는 찾은 목록을 먼저 보이고, 폼은 누를 때만 연다
+  const [manual, setManual] = React.useState(!canSearch);
 
   // 처음에 못 읽었으면 여기서 다시 읽는다
   React.useEffect(() => void loadDrivers(), [loadDrivers]);
@@ -66,6 +71,7 @@ function ManagerBody({
   const startEdit = (id: string) => {
     setEditingId(id);
     setDraft(null);
+    setManual(!canSearch);
   };
 
   const editing = printers.find((p) => p.id === editingId);
@@ -78,6 +84,20 @@ function ManagerBody({
       const saved = await platform.savePrinter({ id: editingId, ...parseForm(drivers, form) });
       await onSaved(saved);
       setEditingId(null);
+    } catch (err) {
+      toast.error(errorMessage(err, "프린터를 저장하지 못했습니다"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addFound = async (profile: PrinterProfile) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onSaved(await platform.savePrinter(profile));
+      setEditingId(null);
+      toast.success(`${profile.name}을(를) 등록했습니다`);
     } catch (err) {
       toast.error(errorMessage(err, "프린터를 저장하지 못했습니다"));
     } finally {
@@ -160,6 +180,25 @@ function ManagerBody({
     );
   }
 
+  const back = printers.length > 0 ? () => setEditingId(null) : null;
+  if (!editing && !manual) {
+    return (
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+        <NetworkPrinters printers={printers} busy={busy} onAdd={(p) => void addFound(p)} />
+        <div className="flex shrink-0 justify-end gap-2">
+          {back && (
+            <Button variant="outline" onClick={back}>
+              취소
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => setManual(true)}>
+            직접 등록
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <PrinterFormView
       drivers={drivers}
@@ -167,7 +206,7 @@ function ManagerBody({
       busy={busy}
       onChange={setDraft}
       onSubmit={() => void submit()}
-      onCancel={printers.length > 0 ? () => setEditingId(null) : null}
+      onCancel={!editing && canSearch ? () => setManual(false) : back}
     />
   );
 }

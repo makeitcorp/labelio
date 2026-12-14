@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Capabilities, DriverList, FieldDef, PrinterProfile } from "@/ipc/commands";
-import {
+import { autoName, profileFromFound,
   canAskStatus,
   describeProfile,
   exportTargetFor,
@@ -114,13 +114,28 @@ describe("폼", () => {
     const form = formFrom(drivers, profile);
     const transport = (t: Record<string, string>) => () =>
       parseForm(drivers, { ...form, transport: { ...form.transport, ...t } });
-    expect(() => parseForm(drivers, { ...form, name: " " })).toThrow("이름");
     expect(transport({ host: "" })).toThrow("주소");
     expect(transport({ port: "70000" })).toThrow("1~65535");
     expect(transport({ port: "91.5" })).toThrow("포트");
     expect(() => parseForm(drivers, { ...form, dpi: 250 })).toThrow("해상도");
     expect(() => parseForm(drivers, { ...form, language: "없음" })).toThrow("언어");
     expect(() => parseForm(drivers, { ...form, transportKind: "없음" })).toThrow("연결");
+  });
+
+  it("이름을 비우면 주소를 이름으로 쓴다", () => {
+    const form = { ...formFrom(drivers, profile), name: " " };
+    expect(parseForm(drivers, form).name).toBe("192.0.2.10");
+    expect(autoName(drivers, { ...form, transport: {} })).not.toBe("");
+  });
+
+  it("찾은 프린터는 모델명으로 등록하고, 같은 이름이 있으면 번호를 붙인다", () => {
+    const found = { host: "192.0.2.10", model: "ZT410", language: "zpl", dpi: 203 };
+    expect(profileFromFound(found, [])).toMatchObject({
+      id: "",
+      name: "ZT410",
+      transport: { kind: "tcp", host: "192.0.2.10", port: 9100 },
+    });
+    expect(profileFromFound(found, ["ZT410", "ZT410 2"]).name).toBe("ZT410 3");
   });
 
   it("언어를 바꾸면 해상도와 추가 설정이 그 언어에 맞춰진다", () => {

@@ -19,6 +19,8 @@ import { dotsToMm } from "@/model/units";
 import { ROLL_CHANGED } from "@/print/checks";
 import { platform } from "@/platform";
 import { useDocStore } from "@/store/doc-store";
+import { hasHandInput } from "@/data/table";
+import { useDataStore } from "@/store/data-store";
 import { createCloseGuard } from "./close-guard";
 import { fileTitle, LABEL_EXT, safeFileName } from "./file-name";
 import { parseLabelDoc, serializeLabelDoc } from "./parse-doc";
@@ -173,6 +175,7 @@ export function FileControls() {
             flushPendingInput();
             return useDocStore.getState().dirty;
           },
+          hasLooseTable: () => hasHandInput(useDataStore.getState().table),
           ask,
           save: actions.save,
         }),

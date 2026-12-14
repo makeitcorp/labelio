@@ -11,11 +11,13 @@ export interface StatusState {
   loading: boolean;
 }
 
-const WATCH_MS = 4000;
+const BLUETOOTH_WATCH_MS = 4000;
+/** 물을 때마다 새로 연결하므로, 같은 프린터를 쓰는 다른 컴퓨터를 막지 않게 뜸하게 묻는다 */
+const NETWORK_WATCH_MS = 20_000;
 const IDLE: StatusState = { status: null, error: null, loading: false };
 
-/** 프린터 목록·선택·상태. 상태는 프린터를 고를 때와 refreshStatus를 부를 때만 묻는다 */
-export function usePrinters() {
+/** 프린터 목록·선택·상태. paused인 동안에는 상태를 저절로 묻지 않는다 */
+export function usePrinters(paused: boolean) {
   const { drivers, printers, select, reload, loadDrivers } = usePrinterStore();
   const selected = usePrinterStore(selectedPrinter);
   const [statusState, setStatusState] = React.useState<StatusState>(IDLE);
@@ -55,15 +57,18 @@ export function usePrinters() {
     void refreshStatus(askId);
   }, [askId, route, refreshStatus]);
 
-  // 붙어 있는 님봇은 용지를 바꿔 끼우면 저절로 알아본다. 붙어 있는 동안에는 묻는 데 소리도 시간도 들지 않는다
-  const watching = askId !== null && selected?.language === "niimbot" && statusState.status?.online === true;
+  // 용지를 바꿔 끼우거나 프린터를 켜고 끄면 저절로 알아본다.
+  // 블루투스는 붙어 있는 동안에만 묻는다. 끊긴 프린터를 다시 붙이는 것은 사용자가 정한다
+  const network = selected?.transport.kind === "tcp";
+  const bluetooth = selected?.language === "niimbot" && statusState.status?.online === true;
+  const watching = askId !== null && !paused && (network || bluetooth);
   React.useEffect(() => {
     if (!watching) return;
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") void refreshStatus(askId, false, true);
-    }, WATCH_MS);
+    }, network ? NETWORK_WATCH_MS : BLUETOOTH_WATCH_MS);
     return () => clearInterval(timer);
-  }, [watching, askId, refreshStatus]);
+  }, [watching, network, askId, refreshStatus]);
 
   return { drivers, printers, selected, select, reload, statusState, refreshStatus };
 }

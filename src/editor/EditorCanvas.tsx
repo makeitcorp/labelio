@@ -36,6 +36,7 @@ import {
   ProblemOverlay,
   rotateHandle,
   SelectionOverlay,
+  VariableChips,
   VariableOverlay,
 } from "./Overlay";
 import { handlePoint, handlesFor, resizeElement, type Handle } from "./resize";
@@ -747,6 +748,7 @@ export function EditorCanvas({ onLongPress }: { onLongPress?: (press: LongPress)
                   <ElementNode key={el.id} element={el} />
                 ))}
               </Group>
+              <VariableChips elements={visible} view={view} colors={colors} />
               {/* 종이 밖으로 나간 부분은 인쇄되지 않으므로 흐리게 덮는다 */}
               <Shape
                 fill={colors.surface}

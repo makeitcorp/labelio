@@ -1,12 +1,13 @@
 //! ZPL (지브라 계열). 프린터 내장 글꼴이나 바코드 명령은 쓰지 않는다.
 
-use std::{io, time::Duration};
+use std::{borrow::Cow, io, time::Duration};
 
 use super::{
     Capabilities, Language, MediaKind, PrintJob, PrintSettings, PrinterStatus, Range, query_failed,
     send_each,
 };
 use crate::{
+    fields::{FieldDef, number},
     mono::MonoBitmap,
     transport::{Connection, read_until},
 };
@@ -17,6 +18,9 @@ const ETX: u8 = 0x03;
 const HS_LINES: usize = 3;
 const GETVARS: &[u8] = b"! U1 getvar \"ezpl.print_width\"\r\n! U1 getvar \"zpl.label_length\"\r\n";
 const REPLY_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// 위치 보정의 한도 (도트)
+const MAX_OFFSET: i64 = 80;
 
 pub struct Zpl;
 
@@ -41,6 +45,27 @@ impl Language for Zpl {
             export_extension: Some("zpl"),
             experimental: false,
         }
+    }
+
+    /// 프린터 설정(`^LT`, `^LS`)은 남아서 같은 프린터를 쓰는 다른 프로그램의 인쇄까지 민다.
+    /// 그래서 보내는 그림만 옮긴다
+    fn options(&self) -> Vec<FieldDef> {
+        vec![
+            FieldDef::number(
+                "offsetX",
+                "좌우 보정 (도트, +는 오른쪽)",
+                -MAX_OFFSET,
+                MAX_OFFSET,
+            )
+            .placeholder("0"),
+            FieldDef::number(
+                "offsetY",
+                "상하 보정 (도트, +는 아래)",
+                -MAX_OFFSET,
+                MAX_OFFSET,
+            )
+            .placeholder("0"),
+        ]
     }
 
     fn print(
@@ -86,12 +111,51 @@ fn label(index: usize, job: &PrintJob, settings: &PrintSettings) -> Vec<u8> {
         }
     }
     let MonoBitmap { width, height, .. } = *job.bitmap;
+    let offset =
+        |key| number(&settings.options, key).map_or(0, |n| n.clamp(-MAX_OFFSET, MAX_OFFSET));
+    let (dx, dy) = (offset("offsetX"), offset("offsetY"));
+    let (x, y) = (dx.max(0), dy.max(0));
+    // 내리면 그만큼 아래가 잘린다. `^LL`을 늘려 보내도 프린터가 잰 길이에서 끊는다 (ZT410에서 확인)
+    let bitmap = crop(
+        &job.bitmap,
+        dx.min(0).unsigned_abs() as u32,
+        dy.min(0).unsigned_abs() as u32,
+    );
     format!(
-        "{before}^XA{inside}^PW{width}^LL{height}^LH0,0^FO0,0{}^FS^PQ{}^XZ",
-        graphic_field(&job.bitmap),
+        "{before}^XA{inside}^PW{width}^LL{height}^LH0,0^FO{x},{y}{}^FS^PQ{}^XZ",
+        graphic_field(&bitmap),
         job.copies
     )
     .into_bytes()
+}
+
+/// `^FO`는 음수를 받지 않아, 왼쪽이나 위로 옮길 때는 밀려 나갈 부분을 미리 잘라낸다
+fn crop(bitmap: &MonoBitmap, left: u32, top: u32) -> Cow<'_, MonoBitmap> {
+    // 한 도트도 안 남는 작은 라벨이면 한 줄은 남긴다
+    let left = left.min(bitmap.width - 1);
+    let top = top.min(bitmap.height - 1);
+    if left == 0 && top == 0 {
+        return Cow::Borrowed(bitmap);
+    }
+    let width = bitmap.width - left;
+    let (skip, shift) = ((left / 8) as usize, left % 8);
+    let row_bytes = width.div_ceil(8) as usize;
+    let data = bitmap
+        .data
+        .chunks_exact(bitmap.bytes_per_row())
+        .skip(top as usize)
+        .flat_map(|row| {
+            (0..row_bytes).map(move |i| {
+                let at = |i: usize| u16::from(row.get(i).copied().unwrap_or(0));
+                (((at(skip + i) << 8 | at(skip + i + 1)) << shift) >> 8) as u8
+            })
+        })
+        .collect();
+    Cow::Owned(MonoBitmap {
+        width,
+        height: bitmap.height - top,
+        data,
+    })
 }
 
 /// 압축을 넣게 되면 여기만 바꾼다
@@ -261,6 +325,25 @@ mod tests {
     }
 
     #[test]
+    fn offsets_move_the_picture_not_the_printer_settings() {
+        // 10 x 2. 첫 줄은 왼쪽 끝과 오른쪽 끝, 둘째 줄은 x=9만 검정
+        let jobs = [job(10, 2, &[0x80, 0x40, 0x00, 0x40], 1)];
+        let encode = |x: i64, y: i64| {
+            let mut settings = PrintSettings::default();
+            settings.options.insert("offsetX".into(), x.into());
+            settings.options.insert("offsetY".into(), y.into());
+            String::from_utf8(Zpl.encode(&jobs, &settings).unwrap()).unwrap()
+        };
+        let label =
+            |at: &str, field: &str| format!("^XA^PW10^LL2^LH0,0^FO{at}^GFA,{field}^FS^PQ1^XZ");
+        assert_eq!(encode(0, 0), label("0,0", "4,4,2,80400040"));
+        assert_eq!(encode(3, 5), label("3,5", "4,4,2,80400040"));
+        assert_eq!(encode(-1, 0), label("0,0", "4,4,2,00800080"));
+        assert_eq!(encode(-9, -1), label("0,0", "1,1,1,80"));
+        assert_eq!(encode(-80, -80), label("0,0", "1,1,1,80"));
+    }
+
+    #[test]
     fn prints_the_same_bytes_as_the_exported_file() {
         let jobs = [job(8, 1, &[0xF0], 3), job(8, 1, &[0x0F], 1)];
         let mut printer = Memory::default();
@@ -336,6 +419,20 @@ mod tests {
         assert_eq!(status.label_width_dots, Some(480));
         assert_eq!(status.label_length_dots, Some(320));
         assert_eq!(printer.written(), [b"~HS\r\n", GETVARS].concat());
+    }
+
+    /// 실제 ZT410(펌웨어 V75.19.10Z)의 응답. 길이는 센서로 잰 값이라 40mm 라벨이 322도트로 온다
+    #[test]
+    fn status_reads_a_real_zt410_reply() {
+        let host_status = b"\x02030,0,0,0322,000,0,0,0,000,0,0,0\x03\r\n\
+            \x02001,0,0,0,1,2,3,0,00000000,1,000\x03\r\n\x021234,0\x03\r\n";
+        let mut printer = Memory::default()
+            .reply(b"~HS\r\n", host_status)
+            .reply(GETVARS, b"\"480\"\"322\"");
+        let status = Zpl.status(&mut printer);
+        assert!(status.online && status.ready);
+        assert_eq!(status.label_width_dots, Some(480));
+        assert_eq!(status.label_length_dots, Some(322));
     }
 
     #[test]

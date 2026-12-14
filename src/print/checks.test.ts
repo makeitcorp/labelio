@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PrinterProfile, PrinterStatus } from "@/ipc/commands";
-import { printWarnings, rollFit } from "./checks";
+import { printWarnings, rollFit, rollKey } from "./checks";
 
 const printer: PrinterProfile = {
   id: "p",
@@ -54,5 +54,18 @@ describe("printWarnings", () => {
     expect(rollFit({ ...label, widthDots: 640, heightDots: 360, printRotation: 90 }, roll)).toBeNull();
     expect(rollFit(label, ready)).toBeNull();
     expect(rollFit(label, null)).toBeNull();
+  });
+
+  it("센서로 잰 길이가 조금 다른 것은 같은 용지로 보고, 1mm 다르면 다른 용지로 본다", () => {
+    expect(rollFit(label, { ...ready, labelLengthDots: 322 })).toBeNull();
+    expect(rollFit(label, { ...ready, labelLengthDots: 328 })).toMatchObject({ heightDots: 328 });
+  });
+
+  it("님봇이 아니면 인쇄가 남긴 폭만 바뀐 것을 용지 교체로 보지 않는다", () => {
+    const other = { ...ready, labelWidthDots: 400 };
+    expect(rollKey("zpl", other)).toBe(rollKey("zpl", ready));
+    expect(rollKey("niimbot", other)).not.toBe(rollKey("niimbot", ready));
+    expect(rollKey("zpl", { ...ready, labelLengthDots: 240 })).not.toBe(rollKey("zpl", ready));
+    expect(rollKey("zpl", null)).toBeNull();
   });
 });

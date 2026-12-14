@@ -5,6 +5,7 @@ import { Label } from "@/components/ui/label";
 import type { DriverList, MediaKind } from "@/ipc/commands";
 import { Choice, FieldInput } from "./field-input";
 import {
+  autoName,
   findLanguage,
   findTransport,
   languageLabel,
@@ -51,16 +52,6 @@ export function PrinterFormView({ drivers, form, busy, onChange, onSubmit, onCan
         onSubmit();
       }}
     >
-      <div className="grid gap-1.5">
-        <Label htmlFor="printer-name">이름</Label>
-        <Input
-          id="printer-name"
-          value={form.name}
-          placeholder="사무실 프린터"
-          onChange={(e) => onChange({ ...form, name: e.target.value })}
-        />
-      </div>
-
       <div className="grid gap-1.5">
         <Choice
           id="printer-language"
@@ -118,6 +109,16 @@ export function PrinterFormView({ drivers, form, busy, onChange, onSubmit, onCan
           }
         />
       ))}
+
+      <div className="grid gap-1.5">
+        <Label htmlFor="printer-name">이름 (선택)</Label>
+        <Input
+          id="printer-name"
+          value={form.name}
+          placeholder={autoName(drivers, form)}
+          onChange={(e) => onChange({ ...form, name: e.target.value })}
+        />
+      </div>
 
       <Choice
         id="printer-dpi"
