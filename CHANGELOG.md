@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
 ### Added
 
 - A dashed guide on the canvas marks the 1 mm margin that can be cut off depending on the roll. Elements inside it get a warning that does not block printing
