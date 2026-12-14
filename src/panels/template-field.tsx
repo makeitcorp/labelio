@@ -63,7 +63,7 @@ export function TemplateField({ label = "내용", elementId, value, toPatch }: T
 
   /** 아직 없는 이름으로 변수를 넣고, 이름 부분을 골라 둔다 */
   const insertNew = () => {
-    let name = "이름";
+    let name = "변수1";
     for (let n = 2; vars.includes(name) || columns?.includes(name); n++) name = `변수${n}`;
     insert(name, false);
     if (caret.current !== null) {
@@ -84,7 +84,7 @@ export function TemplateField({ label = "내용", elementId, value, toPatch }: T
       <div className="flex items-center justify-between gap-1">
         <Label className="text-xs font-normal text-muted-foreground">{label}</Label>
         <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="ghost" size="xs" />}>
+          <DropdownMenuTrigger render={<Button variant="outline" size="xs" />}>
             <Braces />
             변수 넣기
             <ChevronDown />
@@ -126,7 +126,7 @@ export function TemplateField({ label = "내용", elementId, value, toPatch }: T
         }}
       />
       <p className="text-xs text-muted-foreground">
-        {"변수 자리에는 인쇄할 때 데이터 표의 값이 들어갑니다. {{이름}}처럼 직접 써도 됩니다."}
+        {"변수는 장마다 바뀌는 자리입니다. 인쇄할 때 「데이터」 표의 값이 들어갑니다. {{변수 이름}}처럼 직접 써도 됩니다."}
       </p>
     </div>
   );

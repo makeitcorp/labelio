@@ -21,6 +21,8 @@ export interface PrintJob {
   notices: string[];
   /** 값이 채워지는 변수. 빈 값 검사에 쓴다 */
   filledVars: string[];
+  /** 값을 못 받아 `{{이름}}` 그대로 찍힐 변수 */
+  rawVars: string[];
 }
 
 const quote = (names: string[]) => names.map((n) => `「${n}」`).join(", ");
@@ -47,6 +49,7 @@ export function makeJob(
           ? [`값이 없는 변수는 이름 그대로 인쇄됩니다: ${quote(missing)}`]
           : [],
       filledVars: vars.filter(has),
+      rawVars: missing,
     };
   }
 
@@ -68,6 +71,7 @@ export function makeJob(
     usesCopiesColumn,
     notices,
     filledVars: vars.filter((name) => linked[name] !== null),
+    rawVars: unlinked,
   };
 }
 

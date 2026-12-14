@@ -70,6 +70,11 @@ export function ColumnLinks({ table }: { table: DataTable }) {
   const copiesMissing = copiesColumn !== undefined && !columns.includes(copiesColumn);
 
   const suggested = copiesColumn === undefined ? suggestCopiesColumn(columns) : null;
+  // 아직 아무 데도 안 쓰인 열. 연결 안 된 변수에 바로 권한다
+  const taken = new Set<string | null | undefined>([...Object.values(linked), copiesColumn, suggested]);
+  const freeColumns = columns.filter((c) => !taken.has(c)).slice(0, 3);
+  const link = (name: string, column: string) =>
+    setMerge({ ...merge, columnOf: { ...columnOf, [name]: column } });
 
   const addCopiesColumn = () => {
     editTable((t) => addColumn(t, COPIES));
@@ -102,9 +107,7 @@ export function ColumnLinks({ table }: { table: DataTable }) {
               options={options}
               placeholder="값을 가져올 열 고르기"
               invalid={column === null}
-              onChange={(v) =>
-                setMerge({ ...merge, columnOf: { ...columnOf, [name]: columns[Number(v)] } })
-              }
+              onChange={(v) => link(name, columns[Number(v)])}
             />
             {value !== undefined && (
               <p className="truncate text-xs text-muted-foreground" title={value}>
@@ -112,25 +115,46 @@ export function ColumnLinks({ table }: { table: DataTable }) {
               </p>
             )}
             {column === null && (
-              <p className="flex items-center justify-between gap-2 text-xs text-destructive">
-                연결되지 않았습니다
-                {editable && (
-                  <Button
-                    variant="outline"
-                    size="xs"
-                    onClick={() => editTable((t) => addColumn(t, name))}
-                  >
-                    <PlusIcon />열 추가
-                  </Button>
-                )}
-              </p>
+              <div className="grid gap-1 text-xs">
+                <p className="text-destructive">
+                  값을 가져올 열을 골라 주세요. 안 고르면 {`{{${name}}}`} 그대로 인쇄됩니다.
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {freeColumns.map((c) => (
+                    <Button
+                      key={c}
+                      variant="outline"
+                      size="xs"
+                      className="max-w-full"
+                      title={c}
+                      onClick={() => link(name, c)}
+                    >
+                      <span className="truncate">「{c}」 열 쓰기</span>
+                    </Button>
+                  ))}
+                  {editable && freeColumns.length === 0 && (
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => editTable((t) => addColumn(t, name))}
+                    >
+                      <PlusIcon />「{name}」 열 새로 만들기
+                    </Button>
+                  )}
+                </div>
+              </div>
             )}
           </div>
         );
       })}
 
-      <div className="grid gap-1 border-t border-border pt-2">
-        <Label htmlFor="link-copies" className="text-xs">
+      <div className="mt-2 grid gap-1 border-t border-border pt-3">
+        <h3 className="font-medium">줄마다 다른 장수</h3>
+        <p className="text-xs text-muted-foreground">
+          줄마다 뽑을 장수가 다를 때만 씁니다. 장수가 적힌 열을 고르면 그 숫자만큼 인쇄하고, 숫자는
+          라벨에 찍히지 않습니다. 모두 같은 장수면 인쇄 창에서 정합니다.
+        </p>
+        <Label htmlFor="link-copies" className="sr-only">
           장수 열
         </Label>
         <SimpleSelect
@@ -142,7 +166,7 @@ export function ColumnLinks({ table }: { table: DataTable }) {
                 ? null
                 : String(columns.indexOf(copiesColumn))
           }
-          options={[{ value: NONE, label: "없음" }, ...options]}
+          options={[{ value: NONE, label: "쓰지 않음" }, ...options]}
           placeholder="다시 고르기"
           invalid={copiesMissing}
           onChange={(v) =>
@@ -167,9 +191,11 @@ export function ColumnLinks({ table }: { table: DataTable }) {
             저장된 장수 열 「{copiesColumn}」이 이 표에 없습니다.
           </p>
         ) : (
-          <p className="text-xs text-muted-foreground">빈 칸은 1장, 0은 건너뜁니다.</p>
+          copiesColumn !== undefined && (
+            <p className="text-xs text-muted-foreground">빈 칸은 1장, 0은 그 줄을 건너뜁니다.</p>
+          )
         )}
-        {editable && copiesColumn === undefined && !columns.includes(COPIES) && (
+        {editable && copiesColumn === undefined && suggested === null && !columns.includes(COPIES) && (
           <Button variant="outline" size="xs" className="justify-self-start" onClick={addCopiesColumn}>
             <PlusIcon />
             장수 열 추가

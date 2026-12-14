@@ -1,6 +1,6 @@
 import type { LabelDoc, LabelElement, VarRow } from "./types";
 
-const VAR_RE = /\{\{\s*([^{}\s][^{}]*?)\s*\}\}/g;
+export const VAR_RE = /\{\{\s*([^{}\s][^{}]*?)\s*\}\}/g;
 
 function templateOf(el: LabelElement): string | null {
   if (el.type === "text") return el.text;

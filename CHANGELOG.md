@@ -21,6 +21,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- The data window now explains variables with a small example and can add a text with a variable in one click
+- Unlinked variables suggest unused columns, and the copies column has its own section with a plain explanation
+- Printing asks first when a variable would be printed as its name
+- On the canvas a variable is shown as a name chip instead of `{{name}}`. The print preview still shows what will be printed
+- Filling a column with a number range moved to the column header
+- The data window and closing the app warn that a typed table is not saved
+- The print window no longer shows the same printer message twice
 - ZPL printing over the network is now tested on a real Zebra ZT410
 - The printer name is optional. The model or address is used when it is empty
 - Niimbot (web): the Bluetooth connection is kept open while in use and closed after 5 minutes idle

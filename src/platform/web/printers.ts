@@ -236,7 +236,7 @@ export function webPrinters({
         if (profile.language === NIIMBOT_ID) {
           const device = await known(saved);
           if (device === null) {
-            return offline("프린터를 다시 골라야 합니다. 이 표시를 누르면 선택 창이 뜹니다.");
+            return offline("프린터를 다시 골라야 합니다. 위 막대의 「연결」을 누르면 선택 창이 뜹니다.");
           }
           try {
             const roll = await readNiimbotRoll(profile.transport.kind, device);

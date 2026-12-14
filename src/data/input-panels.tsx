@@ -72,12 +72,16 @@ export function PastePanel({ vars, onApply, onCancel }: PasteProps) {
 
 interface RangeProps {
   columns: string[];
+  /** 처음에 골라 둘 열 */
+  initial?: string;
   onApply: (column: string, values: string[]) => void;
   onCancel: () => void;
 }
 
-export function RangePanel({ columns, onApply, onCancel }: RangeProps) {
-  const [column, setColumn] = React.useState(0);
+export function RangePanel({ columns, initial, onApply, onCancel }: RangeProps) {
+  const [column, setColumn] = React.useState(() =>
+    Math.max(0, initial === undefined ? 0 : columns.indexOf(initial)),
+  );
   const [prefix, setPrefix] = React.useState("");
   const [start, setStart] = React.useState("1");
   const [end, setEnd] = React.useState("10");
@@ -103,6 +107,9 @@ export function RangePanel({ columns, onApply, onCancel }: RangeProps) {
 
   return (
     <div className="flex max-w-md flex-col gap-3 p-1">
+      <p className="text-xs text-muted-foreground">
+        한 열을 001, 002처럼 이어지는 번호로 채웁니다. 번호 하나가 라벨 한 장입니다.
+      </p>
       <div className="grid gap-1.5">
         <Label htmlFor="range-column" className="text-xs">
           채울 열
@@ -115,7 +122,7 @@ export function RangePanel({ columns, onApply, onCancel }: RangeProps) {
         />
       </div>
       <div className="grid grid-cols-4 gap-2">
-        {field("range-prefix", "접두", prefix, setPrefix)}
+        {field("range-prefix", "앞에 붙일 글자", prefix, setPrefix)}
         {field("range-start", "시작", start, setStart)}
         {field("range-end", "끝", end, setEnd)}
         {field("range-digits", "자릿수", digits, setDigits)}

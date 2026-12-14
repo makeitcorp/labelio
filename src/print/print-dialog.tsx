@@ -164,6 +164,9 @@ function PrintBody({
       blocking: true,
     });
   }
+  // 같은 문구를 상태 줄과 경고 목록에 두 번 적지 않는다
+  const statusText = statusState.error ?? statusState.status?.message;
+  const statusShown = statusText !== undefined && notices.some((n) => n.message === statusText);
   const findings = (check.findings ?? []).map((f) => ({
     message: job.fromTable
       ? `${f.message}: ${
@@ -187,6 +190,19 @@ function PrintBody({
     locked.current = true;
     setPrintError(null);
     try {
+      // 값을 못 받은 변수는 {{이름}}이 종이에 그대로 찍힌다. 라벨을 버리기 전에 한 번 묻는다
+      if (
+        job.rawVars.length > 0 &&
+        !(await confirm({
+          title: "변수 이름이 그대로 인쇄됩니다",
+          description: `${job.rawVars.map((n) => `{{${n}}}`).join(", ")}에 넣을 값이 없습니다. ${
+            job.fromTable ? "「데이터」에서 열을 연결하면 값이 들어갑니다." : "「데이터」에서 값을 넣으면 채워집니다."
+          }`,
+          confirmText: "그대로 인쇄",
+        }))
+      ) {
+        return;
+      }
       if (
         !toFile &&
         total > CONFIRM_OVER &&
@@ -285,7 +301,9 @@ function PrintBody({
               프린터 상태:{" "}
               {statusState.loading
                 ? "확인하는 중"
-                : (statusState.error ?? statusState.status?.message ?? "모름")}
+                : statusShown
+                  ? "확인이 필요합니다 (아래 경고)"
+                  : (statusState.error ?? statusState.status?.message ?? "모름")}
             </span>
             <Button
               variant="ghost"
@@ -302,7 +320,7 @@ function PrintBody({
         {!tooMany && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate">
-              인쇄 전 검사:{" "}
+              라벨 내용 검사:{" "}
               {check.error
                 ? "실패"
                 : check.findings === null

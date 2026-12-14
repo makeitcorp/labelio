@@ -19,7 +19,9 @@ import {
 import { useConfirm } from "@/hooks/use-confirm";
 import { errorMessage } from "@/lib/error-message";
 import { buildRows, totalLabels } from "@/model/data";
+import { newElement } from "@/model/defaults";
 import { collectVars } from "@/model/vars";
+import { addCentered } from "@/panels/toolbox";
 import { platform } from "@/platform";
 import { checkedIndexes, useDataStore } from "@/store/data-store";
 import { useDocStore } from "@/store/doc-store";
@@ -46,7 +48,7 @@ export function DataDialog({ open, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>데이터</DialogTitle>
           <DialogDescription>
-            라벨의 변수에 넣을 값입니다. 한 행이 라벨 한 장이고, 표 내용은 양식 파일에 저장되지 않습니다.
+            라벨의 변수에 넣을 값입니다. 표의 한 줄이 라벨 한 장입니다.
           </DialogDescription>
         </DialogHeader>
         <DataBody locked={locked} onClose={() => onOpenChange(false)} />
@@ -68,6 +70,12 @@ function DataBody({
   const doc = useDocStore((s) => s.doc);
   const vars = React.useMemo(() => collectVars(doc), [doc]);
   const [panel, setPanel] = React.useState<"paste" | "range" | null>(null);
+  /** 번호로 채울 열. 열 머리글에서 열었을 때만 있다 */
+  const [rangeColumn, setRangeColumn] = React.useState<string | undefined>();
+  const openRange = (column?: string) => {
+    setRangeColumn(column);
+    setPanel("range");
+  };
   const [opening, setOpening] = React.useState(false);
 
   const confirmLoss = async (title: string) => {
@@ -114,6 +122,14 @@ function DataBody({
     setPanel(null);
   };
 
+  /** 변수 하나가 든 글자를 라벨에 놓고 바로 값을 넣을 표를 연다 */
+  const addVarText = () => {
+    const el = newElement("text", 0, 0);
+    if (el.type !== "text") return;
+    addCentered({ ...el, text: "{{변수1}}" });
+    replaceTable(manualTable(["변수1"], null));
+  };
+
   // 파일 표는 고치지 않으므로 번호 범위는 새 표에 채운다
   const rangeBase = table && isEditable(table) ? table : manualTable(vars, null);
   const applyRange = async (column: string, values: string[]) => {
@@ -145,15 +161,6 @@ function DataBody({
           <Table2Icon />
           직접 입력
         </Button>
-        <Button
-          variant={panel === "range" ? "secondary" : "outline"}
-          size="sm"
-          disabled={opening}
-          onClick={() => setPanel("range")}
-        >
-          <HashIcon />
-          번호 범위
-        </Button>
         {table && (
           <>
             <span
@@ -183,6 +190,7 @@ function DataBody({
         ) : panel === "range" ? (
           <RangePanel
             columns={rangeBase.columns}
+            initial={rangeColumn}
             onCancel={() => setPanel(null)}
             onApply={(column, values) => void applyRange(column, values)}
           />
@@ -192,16 +200,24 @@ function DataBody({
               <FileSettings />
               <ColumnLinks table={table} />
             </div>
-            <DataTableView key={version} table={table} />
+            <DataTableView key={version} table={table} onFillColumn={openRange} />
           </>
         ) : (
           <div className="m-auto flex max-w-md flex-col items-center gap-3 text-center">
             {vars.length === 0 ? (
               <>
-                <p className="font-medium">라벨에 변수가 아직 없습니다</p>
+                <p className="font-medium">장마다 글자가 다른 라벨을 한 번에 뽑습니다</p>
+                <Example />
                 <p className="text-sm text-muted-foreground">
-                  장마다 바뀌는 자리를 변수로 만들어 두면, 여기서 그 값을 표로 넣습니다. 글자, QR,
-                  바코드를 고르고 내용 칸의 「변수 넣기」를 누르세요.
+                  라벨에서 장마다 바뀌는 자리가 「변수」이고, 여기 표에 그 값을 넣습니다. 표의 한 줄이
+                  라벨 한 장입니다. 같은 라벨만 여러 장 뽑을 때는 필요 없습니다.
+                </p>
+                <Button disabled={opening} onClick={addVarText}>
+                  <Table2Icon />
+                  변수가 든 글자 추가
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  이미 있는 글자, QR, 바코드에는 내용 칸 위의 「변수 넣기」로 넣습니다.
                 </p>
               </>
             ) : (
@@ -221,9 +237,15 @@ function DataBody({
                 <p className="text-sm text-muted-foreground">
                   변수마다 열이 하나씩 있는 표를 만들어 값을 넣습니다. 한 행이 라벨 한 장입니다.
                 </p>
-                <Button disabled={opening} onClick={() => void startManual()}>
-                  <Table2Icon />값 입력하기
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button disabled={opening} onClick={() => void startManual()}>
+                    <Table2Icon />값 입력하기
+                  </Button>
+                  <Button variant="outline" disabled={opening} onClick={() => openRange()}>
+                    <HashIcon />
+                    이어지는 번호로 채우기
+                  </Button>
+                </div>
                 <p className="text-xs text-muted-foreground">
                   {tableFiles
                     ? "이미 표가 있으면 위에서 파일을 열거나 붙여넣으세요. 이름이 같은 열은 저절로 이어집니다."
@@ -243,6 +265,54 @@ function DataBody({
   );
 }
 
+/** 변수와 표가 어떻게 라벨이 되는지 보여 주는 그림 */
+function Example() {
+  const label = "rounded border border-border bg-background px-2 py-1.5 text-left text-xs leading-5";
+  const rows = [
+    ["001", "지하 1층"],
+    ["002", "지하 2층"],
+  ];
+  return (
+    <div
+      aria-hidden
+      className="flex w-full flex-wrap items-center justify-center gap-2 rounded-md bg-muted p-3 text-xs"
+    >
+      <div className={label}>
+        충전기 <VarChip name="번호" />
+        <br />
+        위치: <VarChip name="위치" />
+      </div>
+      <span className="text-muted-foreground">+</span>
+      <table className="rounded border border-border bg-background text-left">
+        <thead>
+          <tr className="border-b border-border text-muted-foreground">
+            <th className="px-2 py-0.5 font-normal">번호</th>
+            <th className="px-2 py-0.5 font-normal">위치</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([a, b]) => (
+            <tr key={a}>
+              <td className="px-2 py-0.5">{a}</td>
+              <td className="px-2 py-0.5">{b}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <span className="text-muted-foreground">=</span>
+      <div className="flex flex-col gap-1">
+        {rows.map(([a, b]) => (
+          <div key={a} className={label}>
+            충전기 {a}
+            <br />
+            위치: {b}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** 지금 설정으로 몇 장이 나올지 */
 function Summary() {
   const table = useDataStore((s) => s.table);
@@ -258,5 +328,14 @@ function Summary() {
       ...(problems.length > 0 ? [`장수를 읽을 수 없는 행 ${problems.length}개`] : []),
     ].join(", ");
   }, [table, checked, doc]);
-  return <span className="text-xs text-muted-foreground">{text}</span>;
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
+      <span>{text}</span>
+      {hasHandInput(table) && (
+        <span className="text-amber-700 dark:text-amber-400">
+          이 표는 양식 파일에 저장되지 않습니다. 앱을 닫으면 사라집니다.
+        </span>
+      )}
+    </span>
+  );
 }
